@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Block commits that contain secrets (API keys, tokens, private keys).
+# Enabled per clone with: git config core.hooksPath .githooks
+set -euo pipefail
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  echo "pre-commit: gitleaks is not installed, refusing to commit." >&2
+  echo "Install it (sudo apt install gitleaks) or bypass once with: git commit --no-verify" >&2
+  exit 1
+fi
+
+# gitleaks 8.19+ uses 'git --pre-commit'; older versions use 'protect'.
+if gitleaks --help 2>&1 | grep -qE '^[[:space:]]+git[[:space:]]'; then
+  exec gitleaks git --pre-commit --staged --redact --no-banner
+else
+  exec gitleaks protect --staged --redact --no-banner
+fi
