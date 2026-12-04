@@ -5,9 +5,3 @@ id = "runner-tests"
 checks = "Eval runner unit tests pass"
 run = "python3 -m unittest discover -s tests"
 timeout = 60
-
-# TEMPORARY: proves CI goes red when an eval fails. Reverted in the next commit.
-[[eval]]
-id = "ci-must-go-red"
-checks = "A deliberately failing eval"
-run = "false"
