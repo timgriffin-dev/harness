@@ -1,0 +1,7 @@
+# harness's own evals, run with its own runner: python3 evals/run_evals.py
+
+[[eval]]
+id = "runner-tests"
+checks = "Eval runner unit tests pass"
+run = "python3 -m unittest discover -s tests"
+timeout = 60
