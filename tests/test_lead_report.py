@@ -193,7 +193,6 @@ class CheckTest(unittest.TestCase):
         self.assertGreaterEqual(len(verdict["reasons"]), 3)
 
 
-
 class SpecStepTest(unittest.TestCase):
     """Spec 003, E5: a done spec shows every eval failing first, on a pushed branch."""
 
@@ -239,6 +238,7 @@ class SpecStepTest(unittest.TestCase):
         blocked = with_changes(step="spec", result="blocked", pr=None, branch=None,
                                evals={"passed": 3, "failed": 0}, questions=["Which board?"])
         self.assertEqual(report.check_report(blocked, gh=fake_gh())["verdict"], "accept")
+
 
 class CliTest(unittest.TestCase):
     def run_cli(self, text, gh):

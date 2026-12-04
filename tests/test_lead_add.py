@@ -209,6 +209,21 @@ class RefuseTest(AddTestCase):
         self.assert_refused("o/r#12", gh, "closed")
         self.assertFalse(self.item_file().exists(), "no item file for a refused add")
 
+    def test_pull_request_is_refused(self):
+        # `gh issue view` answers for PRs too; only issues go on the board.
+        gh = FakeGh(issues={("o/r", 12): {"number": 12, "title": "A PR", "state": "OPEN",
+                                          "url": "https://github.com/o/r/pull/12"}})
+        self.assert_refused("o/r#12", gh, "pull request")
+        self.assertFalse(self.item_file().exists(), "no item file for a refused add")
+
+    def test_issue_that_lives_in_another_repo_is_refused(self):
+        # A transferred issue answers under its old name; its URL names the repo it is in now.
+        gh = FakeGh(issues={("o/r", 12): {"number": 12, "title": "Moved", "state": "OPEN",
+                                          "url": "https://github.com/x/y/issues/12"}})
+        self.assert_refused("o/r#12", gh, "x/y")
+        self.assertFalse(self.item_file().exists(), "no item file for a refused add")
+        self.assertFalse(state.path_for(state.item_id("x/y", 12)).exists())
+
     def test_control_the_same_issue_open_in_a_configured_repo_is_added(self):
         gh = FakeGh()
         self.assertEqual(self.run_cli("o/r#12", gh), 0)

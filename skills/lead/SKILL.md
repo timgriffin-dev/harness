@@ -64,6 +64,9 @@ Do: <one or two sentences: what this step must produce>
 Rules: work only in this repo; don't start other sessions; never push to main;
 never merge; never bypass the secret-scan hook. Ask Tim, in this session, when
 a decision is his.
+A spec report counts only evals that fail first; passing regression guards are listed separately.
+In a spec, mark each guard `no (guard)` in the "Done when" table and name it in
+the summary; don't count it in "evals".
 Finish: end your last message with exactly one report block:
 ```lead-report
 {"item": "<owner/repo#N>", "step": "<step>", "result": "done | blocked | needs-decision",
@@ -72,8 +75,6 @@ Finish: end your last message with exactly one report block:
  "questions": ["<anything only Tim can answer>"]}
 ```
 ~~~
-
-A spec brief says how to count evals: A spec report counts only evals that fail first; passing regression guards are listed separately. A guard is marked `no (guard)` in the spec's "Done when" table and named in the report's summary, not counted in `evals`.
 
 ### When a step session reports
 

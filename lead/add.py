@@ -6,7 +6,8 @@ This is the only way lead adds an issue to the board.
 - Owner and board number come from `$HARNESS_HOME/config.json` (default
   `~/.harness/`), the same file `brief.py` reads.
 - The issue's repo must be a key of the config's `repos` (compared
-  case-insensitively). Any other repo is refused, and so is a closed issue.
+  case-insensitively). Any other repo is refused, and so are a closed issue,
+  a pull request, and an issue that now lives in another repo (transferred).
 - Already on the board: no change, whatever its stage. Adding never moves work
   back. The one exception is an item on the board with no stage (an earlier add
   that stopped halfway): it gets Idea, without a second add.
@@ -41,7 +42,8 @@ import state  # noqa: E402
 
 STAGE = "Idea"
 ITEM = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
-ISSUE_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/issues/\d+$")
+ISSUE_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$")
+PULL_URL = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+$")
 
 Gh = Callable[[list[str]], Any]
 
@@ -95,9 +97,15 @@ def add(ref: str, gh: Gh = facts.run_gh) -> dict:
         raise AddError(f"{ref} could not be read as an issue")
     if issue.get("state") != "OPEN":
         return refused([f"{ref} is closed; there is nothing left to do on it"])
-    url = issue.get("url") or f"https://github.com/{repo}/issues/{number}"
+    url = str(issue.get("url") or "")
+    if PULL_URL.match(url):
+        return refused([f"{ref} is a pull request, not an issue; only issues go on the board"])
     spelled = ISSUE_URL.match(url)
-    repo = spelled.group(1) if spelled else repo  # GitHub's spelling, for the board match and item file
+    if not spelled or spelled.group(2) != str(number):
+        raise AddError(f"{ref}: gh returned an unexpected issue URL {url!r}")
+    if spelled.group(1).lower() != repo.lower():
+        return refused([f"{ref} now lives in {spelled.group(1)} (transferred?); add it under that name"])
+    repo = spelled.group(1)  # GitHub's spelling, for the board match and item file
 
     on_board = find_on_board(read_board(owner, project, gh), repo, number)
     if on_board is not None and on_board.get("status"):
