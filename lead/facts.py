@@ -125,6 +125,7 @@ def summarize(board: Any, prs_by_repo: dict[str, list[dict]], issue_states_by_re
         if content.get("type") == "Issue":
             repo, number = content.get("repository"), content.get("number")
             out.append({
+                "board_item_id": item.get("id"),
                 "kind": "issue",
                 "repo": repo,
                 "number": number,
@@ -136,6 +137,7 @@ def summarize(board: Any, prs_by_repo: dict[str, list[dict]], issue_states_by_re
             })
         else:
             out.append({
+                "board_item_id": item.get("id"),
                 "kind": "draft",
                 "repo": None,
                 "number": None,
