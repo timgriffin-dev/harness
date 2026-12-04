@@ -1,15 +1,16 @@
 # harness
 
-A personal harness for building software with AI: specs, loops, and evals.
+A personal harness for building software with AI, where **work only moves forward when its evals pass.**
 
-Spec-driven tools tell an AI agent *what* to build. This harness also asks *did it build the right thing?*, with evals built into the loop instead of bolted on afterwards.
+Spec-driven tools tell an AI agent *what* to build. This harness also asks *did it build the right thing?* Every spec says "done when" as a table of evals, an agent loops until they pass, and the work board refuses to move an item on until CI agrees. An agent saying "done" is never proof.
 
 **Status:** early. Built in the open while working through *Evals for AI Engineers* and using it on real projects.
 
 ## What will live here
 
-- **Specs:** how work is described before an agent starts on it.
-- **Loops:** agent workflows, including gauntlet loops that run work through rounds of checks until it passes.
+- **Specs:** how work is described before an agent starts on it, with evals that must fail first.
+- **lead:** one long-running session that hands each step to a fresh session, checks the step's report against GitHub, and moves the board only when evals are green. Commands: `brief`, `go`, `wrap`. Spec: [`specs/001-lead.md`](specs/001-lead.md).
+- **Steps:** `spec`, `build` (loops until each phase's evals pass), `review`, `ship`. A person always merges.
 - **Evals:** test cases, graders, and results that show whether the output is actually good.
 - **Setup:** reusable instructions, skills, and hooks for AI coding agents (Claude Code first, other models welcome).
 
@@ -62,6 +63,10 @@ harness runs its own tests this way: `python3 evals/run_evals.py`.
 ```bash
 git config core.hooksPath .githooks   # turn on the gitleaks secret scan before every commit
 ```
+
+## Credits
+
+Built on common patterns from the agent-harness and spec-driven development community (fresh sessions per step, state kept outside chats, checks that must be able to fail), shaped around evals.
 
 ## License
 
