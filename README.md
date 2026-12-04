@@ -31,6 +31,32 @@ Two rules make the evals worth trusting:
 
 An agent should not start building until the spec is approved.
 
+## Evals
+
+A project lists its evals in `evals/evals.toml`, one `[[eval]]` per check:
+
+```toml
+[[eval]]
+id = "E1"
+checks = "Unit tests pass"   # shown in the report
+run = "make test"            # shell command, run from the project root
+timeout = 120                # seconds, optional
+```
+
+Run them with [`evals/run_evals.py`](evals/run_evals.py) (Python 3.11+, standard library only):
+
+```bash
+python3 path/to/harness/evals/run_evals.py [PROJECT_DIR] [--only E1 E2]
+python3 path/to/harness/evals/run_evals.py --baseline   # before the work: every eval should fail
+```
+
+- Each eval runs in a **fresh temp copy** of the project, so evals can't change the project or each other. In a git repo the copy holds tracked and untracked files but not ignored ones (no stale build output).
+- An eval **passes when its command exits 0** before its timeout. A timeout kills the command and anything it started.
+- **Finding no evals is a failure**, never a pass.
+- `--baseline` succeeds only when every eval fails, which checks rule 1 above.
+
+harness runs its own tests this way: `python3 evals/run_evals.py`.
+
 ## Setup after cloning
 
 ```bash
