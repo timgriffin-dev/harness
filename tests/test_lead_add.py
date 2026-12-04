@@ -3,6 +3,8 @@
 Spec 003, evals E1 to E4: add.py puts an existing, open issue on the board in
 Idea, is a no-op when the issue is already there, refuses repos that aren't in
 config, and writes nothing when it refuses or fails.
+
+E8 (CaseTest): repo names compare to config case-insensitively.
 """
 
 import contextlib
@@ -249,6 +251,39 @@ class ErrorTest(AddTestCase):
     def test_board_without_an_idea_option(self):
         gh = FakeGh(options=[o for o in STAGE_OPTIONS if o["name"] != "Idea"])
         self.assert_error("o/r#12", gh)
+
+
+class CaseTest(AddTestCase):
+    """E8: repo names compare to config case-insensitively (Tim, 2026-12-04)."""
+
+    def issue(self, key_repo, url_repo="o/r"):
+        return {(key_repo, 12): {"number": 12, "title": "Twelve", "state": "OPEN",
+                                 "url": f"https://github.com/{url_repo}/issues/12"}}
+
+    def test_config_in_another_case_still_matches(self):
+        self.write_config({**CONFIG, "repos": {"O/R": "~/code/r"}})
+        gh = FakeGh()
+        self.assertEqual(self.run_cli("o/r#12", gh), 0)
+        self.assertEqual(self.result()["outcome"], "added")
+        self.assertEqual(len(gh.item_adds), 1)
+
+    def test_recorded_under_githubs_spelling(self):
+        # The ref is typed in another case; the item file uses the name from the issue's URL.
+        gh = FakeGh(issues=self.issue("O/R"))
+        self.assertEqual(self.run_cli("O/R#12", gh), 0)
+        self.assertEqual(state.read_item(state.item_id("o/r", 12))["fields"]["repo"], "o/r")
+        self.assertFalse(state.path_for(state.item_id("O/R", 12)).exists())
+
+    def test_on_the_board_under_another_case_is_unchanged(self):
+        gh = FakeGh(board=[board_item(12, "Build")], issues=self.issue("O/R"))
+        self.assertEqual(self.run_cli("O/R#12", gh), 0)
+        self.assertEqual(self.result()["outcome"], "unchanged")
+        self.assertEqual(gh.writes(), [])
+
+    def test_control_an_unconfigured_repo_is_still_refused(self):
+        gh = FakeGh(issues=self.issue("X/Y", url_repo="x/y"))
+        self.assertEqual(self.run_cli("X/Y#12", gh), 1)
+        self.assertEqual(gh.writes(), [])
 
 
 class CliTest(AddTestCase):
