@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Read the report a step session ends with, and check its claims against GitHub.
+
+Every step session (spec, build, review, ship) ends its last message with exactly
+one report block:
+
+    ```lead-report
+    {
+      "item": "owner/repo#12",
+      "step": "spec" | "build" | "review" | "ship",
+      "result": "done" | "blocked" | "needs-decision",
+      "branch": "feature" | null,
+      "pr": 7 | null,
+      "evals": {"passed": 5, "failed": 0},
+      "summary": "One or two sentences.",
+      "questions": ["Anything only a person can answer."]
+    }
+    ```
+
+lead never believes a report on its own word. This script checks it:
+
+- A named PR must exist, be open or merged, be on the named branch, and close the item.
+- A "done" build, review or ship needs a PR whose CI checks are green.
+  No checks at all is not green.
+- A "done" spec needs its branch to exist on GitHub.
+- A "done" report can't also say evals failed.
+
+Usage:
+    report.py check FILE    (or - for stdin)
+
+Prints {"verdict": "accept" | "reject" | "wait", "reasons": [...], "report": {...}}.
+Exit codes: 0 accept, 1 reject, 3 wait (CI still running), 2 no readable report.
+
+Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any, Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import facts  # noqa: E402
+
+STEPS = {"spec", "build", "review", "ship"}
+RESULTS = {"done", "blocked", "needs-decision"}
+NEEDS_GREEN_CI = {"build", "review", "ship"}
+FIELDS = {"item", "step", "result", "branch", "pr", "evals", "summary", "questions"}
+ITEM = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
+BLOCK = re.compile(r"```lead-report\n(.*?)\n```", re.DOTALL)
+PR_JSON = "number,url,state,headRefName,closingIssuesReferences,statusCheckRollup"
+
+Gh = Callable[[list[str]], Any]
+
+
+class ReportError(Exception):
+    """No report, more than one, or one that doesn't match the format."""
+
+
+def is_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def parse_report(text: str) -> dict:
+    blocks = BLOCK.findall(text or "")
+    if not blocks:
+        raise ReportError("no lead-report block found")
+    if len(blocks) > 1:
+        raise ReportError(f"{len(blocks)} lead-report blocks found; a step ends with exactly one")
+    try:
+        rep = json.loads(blocks[0])
+    except json.JSONDecodeError as exc:
+        raise ReportError(f"the report isn't valid JSON: {exc}") from exc
+    if not isinstance(rep, dict):
+        raise ReportError("the report must be a JSON object")
+    missing, unknown = FIELDS - set(rep), set(rep) - FIELDS
+    if missing:
+        raise ReportError(f"missing field(s): {', '.join(sorted(missing))}")
+    if unknown:
+        raise ReportError(f"unknown field(s): {', '.join(sorted(unknown))}")
+    problems = []
+    if not isinstance(rep["item"], str) or not ITEM.match(rep["item"]):
+        problems.append("item must look like owner/repo#12")
+    if rep["step"] not in STEPS:
+        problems.append(f"step must be one of {sorted(STEPS)}")
+    if rep["result"] not in RESULTS:
+        problems.append(f"result must be one of {sorted(RESULTS)}")
+    if rep["branch"] is not None and not isinstance(rep["branch"], str):
+        problems.append("branch must be text or null")
+    if rep["pr"] is not None and not (isinstance(rep["pr"], int) and not isinstance(rep["pr"], bool) and rep["pr"] > 0):
+        problems.append("pr must be a PR number or null")
+    evals = rep["evals"]
+    if not (isinstance(evals, dict) and set(evals) == {"passed", "failed"} and all(is_count(v) for v in evals.values())):
+        problems.append('evals must be {"passed": N, "failed": N} with whole numbers')
+    if not isinstance(rep["summary"], str):
+        problems.append("summary must be text")
+    if not (isinstance(rep["questions"], list) and all(isinstance(q, str) for q in rep["questions"])):
+        problems.append("questions must be a list of text")
+    if problems:
+        raise ReportError("; ".join(problems))
+    return rep
+
+
+def check_report(rep: dict, gh: Gh = facts.run_gh) -> dict:
+    repo, number = ITEM.match(rep["item"]).groups()
+    number = int(number)
+    done = rep["result"] == "done"
+    reasons: list[str] = []
+    waiting = False
+
+    if done and rep["evals"]["failed"] > 0:
+        reasons.append(f"says done but reports {rep['evals']['failed']} failing eval(s)")
+
+    if rep["pr"] is not None:
+        try:
+            pr = gh(["pr", "view", str(rep["pr"]), "-R", repo, "--json", PR_JSON])
+        except facts.FactsError as exc:
+            pr = None
+            reasons.append(f"PR #{rep['pr']} could not be found in {repo} ({exc})")
+        if pr is not None:
+            if pr.get("state") == "CLOSED":
+                reasons.append(f"PR #{rep['pr']} was closed without merging")
+            if rep["branch"] and pr.get("headRefName") != rep["branch"]:
+                reasons.append(f"PR #{rep['pr']} is on branch {pr.get('headRefName')!r}, not {rep['branch']!r}")
+            closes = {ref.get("number") for ref in pr.get("closingIssuesReferences") or []}
+            if number not in closes:
+                reasons.append(f"PR #{rep['pr']} doesn't close {rep['item']}")
+            if done and rep["step"] in NEEDS_GREEN_CI:
+                ci = facts.ci_result(pr.get("statusCheckRollup"))
+                if ci == "fail":
+                    reasons.append(f"CI is red on PR #{rep['pr']}")
+                elif ci == "none":
+                    reasons.append(f"no CI checks ran on PR #{rep['pr']}; evals must run in CI")
+                elif ci == "pending":
+                    waiting = True
+    elif done and rep["step"] in NEEDS_GREEN_CI:
+        reasons.append(f"a done {rep['step']} needs a PR")
+
+    if done and rep["step"] == "spec":
+        if not rep["branch"]:
+            reasons.append("a done spec needs the branch it was committed on")
+        else:
+            try:
+                gh(["api", f"repos/{repo}/branches/{rep['branch']}"])
+            except facts.FactsError:
+                reasons.append(f"branch {rep['branch']!r} isn't on GitHub (pushed?)")
+
+    verdict = "reject" if reasons else "wait" if waiting else "accept"
+    return {"verdict": verdict, "reasons": reasons, "report": rep}
+
+
+EXIT = {"accept": 0, "reject": 1, "wait": 3}
+
+
+def main(argv: list[str] | None = None, gh: Gh = facts.run_gh, stdin=None) -> int:
+    parser = argparse.ArgumentParser(description="Check a step's lead-report against GitHub")
+    sub = parser.add_subparsers(dest="command", required=True)
+    check = sub.add_parser("check")
+    check.add_argument("file", help="file holding the session's last message, or - for stdin")
+    args = parser.parse_args(argv)
+    try:
+        text = (stdin or sys.stdin).read() if args.file == "-" else Path(args.file).read_text()
+        rep = parse_report(text)
+    except (ReportError, OSError) as exc:
+        print(f"report: {exc}", file=sys.stderr)
+        return 2
+    result = check_report(rep, gh=gh)
+    print(json.dumps(result, indent=2))
+    return EXIT[result["verdict"]]
+
+
+if __name__ == "__main__":
+    sys.exit(main())

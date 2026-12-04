@@ -1,7 +1,7 @@
 # 001: lead, the session that runs the work
 
 **Status:** in progress (approved 2026-12-04)
-**Progress:** 2 of 5 phases done (phases 1–2: facts script, item files)
+**Progress:** 3 of 5 phases done (phases 1–3: facts script, item files, report checker)
 **Risk** (set by a person, not the agent):
 - How bad if it's wrong? medium (it moves the board and starts sessions, but never merges or pushes to `main`)
 - How likely are the evals to miss a mistake? medium (the scripts are well covered; the skill's judgment is only checked by real use)
@@ -19,10 +19,10 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
 - **Board stages:** Idea → Spec → Build → Review → Done, as the board's Status field.
 - **Starting sessions:** lead starts each step as its own session, with a brief built from the issue and its spec. Where the platform can't start sessions, lead prints the brief to paste into a fresh chat instead.
 - **Two levels only:** lead and the sessions it starts. Those sessions never start sessions of their own.
-- **The card:** every step ends with a short, fixed-format card (item, step, result, PR, eval results). Lead checks the card against GitHub before it believes it.
+- **The report:** every step ends with a short, fixed-format report (item, step, result, PR, eval results). Lead checks the report against GitHub before it believes it.
 - **The gate:** an item moves to Review or Done only when its PR exists and its CI evals are green.
 - **Item files:** one small file per item in `~/.harness/items/`, outside every repo, so a fresh lead chat picks up where the last one stopped.
-- **Scripts do the mechanics, the model does the judgment.** Reading GitHub, checking cards, writing item files and moving the board are scripts (Python standard library and the `gh` CLI). Choosing what's next and writing briefs are the model's job.
+- **Scripts do the mechanics, the model does the judgment.** Reading GitHub, checking reports, writing item files and moving the board are scripts (Python standard library and the `gh` CLI). Choosing what's next and writing briefs are the model's job.
 
 ## Out of scope
 
@@ -38,7 +38,7 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
 | E1 | Existing runner tests still pass | `python3 -m unittest discover -s tests` | exit 0 | no (guards against breaking it) |
 | E2 | Facts script turns board, PR and CI data into one JSON summary per item | `python3 -m unittest tests/test_lead_facts.py` | exit 0 | yes |
 | E3 | An empty or unreadable board is an error, never "nothing to do" (control: a board with items is read fine) | `python3 -m unittest tests/test_lead_facts.py -k empty` | exit 0 | yes |
-| E4 | Card checker accepts a true card and rejects one whose PR doesn't exist or whose CI is red | `python3 -m unittest tests/test_lead_card.py` | exit 0 | yes |
+| E4 | Report checker accepts a true report and rejects one whose PR doesn't exist or whose CI is red | `python3 -m unittest tests/test_lead_report.py` | exit 0 | yes |
 | E5 | The board refuses to move an item to Review or Done while its evals are red | `python3 -m unittest tests/test_lead_move.py` | exit 0 | yes |
 | E6 | Item files are written safely: a write that fails halfway leaves the old file intact | `python3 -m unittest tests/test_lead_state.py` | exit 0 | yes |
 | E7 | The lead skill still states its commands and rules: removing any required line (the three commands, two levels only, never merge, the eval gate) makes this test fail | `python3 -m unittest tests/test_lead_skill.py` | exit 0 | yes |
@@ -52,7 +52,7 @@ E1 to E7 run in CI once CI exists (issue #3).
 |---|------|---------------------------|
 | 1 | Facts script: read the board, PRs and CI through `gh` into JSON | E2, E3 |
 | 2 | Item files and safe writes | E6 |
-| 3 | Card format and checker | E4 |
+| 3 | Report format and checker | E4 |
 | 4 | Board moves, gated by evals | E5 |
 | 5 | The lead skill: `brief`, `go`, `wrap`, starting sessions, and the prose check | E7, then E8 over the following week |
 
@@ -65,6 +65,7 @@ E1 to E7 run in CI once CI exists (issue #3).
 | Work list | One GitHub Project board for all projects, using GitHub's built-in Repository field; a saved view per repo | `brief` needs to see everything competing for your attention in one place; GitHub boards take issues from many repos natively |
 | What moves an item forward | Passing evals in CI, checked by a script | A session's own claim of "done" isn't proof |
 | Where lead's state lives | `~/.harness/`, outside every repo | Works across all projects; private details never land in a public repo |
+| Report format | A fenced `lead-report` JSON block in the session's last message | Scripts parse it without guessing; one block per step |
 | Scripts | Python standard library plus `gh` | Nothing to install, so "the check failed" never means "a package was missing" |
 
 ## Open questions
@@ -72,5 +73,4 @@ E1 to E7 run in CI once CI exists (issue #3).
 | Question | Blocking? | Lean | Confidence | Impact if wrong |
 |----------|-----------|------|------------|-----------------|
 | Should `~/.harness/` sync across machines (e.g. as a private repo)? | no | Not yet; one laptop for now | medium | Low: easy to turn into a repo later |
-| Card format: JSON block or Markdown fields? | no | A fenced JSON block, so scripts parse it without guessing | medium | Low: only the checker reads it |
 | May lead start the next step on its own when the previous one passes its evals? | no | Not in this spec; it asks in `brief` | high | Medium: decides how much it runs unattended |

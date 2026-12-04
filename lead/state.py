@@ -43,7 +43,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-FIELDS = {"repo", "number", "title", "stage", "step", "spec", "branch", "pr", "session", "last_card", "updated_at"}
+FIELDS = {"repo", "number", "title", "stage", "step", "spec", "branch", "pr", "session", "last_report", "updated_at"}
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
 FIELDS_BLOCK = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
 LOG_LINE = re.compile(r"^- (\S+) (.*)$")
