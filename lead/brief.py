@@ -40,10 +40,6 @@ import state  # noqa: E402
 Gh = Callable[[list[str]], Any]
 
 
-class BriefError(Exception):
-    """Missing or unreadable settings."""
-
-
 def key(item: dict) -> str:
     if item.get("repo"):
         return f"{item['repo']}#{item['number']}"
@@ -104,32 +100,19 @@ def snapshot_path() -> Path:
     return state.home() / "last-brief.json"
 
 
-def load_config() -> dict:
-    path = state.home() / "config.json"
-    try:
-        config = json.loads(path.read_text())
-    except FileNotFoundError as exc:
-        raise BriefError(f"no config at {path}; create it with owner and project") from exc
-    except json.JSONDecodeError as exc:
-        raise BriefError(f"config at {path} isn't valid JSON") from exc
-    if not config.get("owner") or not config.get("project"):
-        raise BriefError(f"config at {path} needs owner and project")
-    return config
-
-
 def main(argv: list[str] | None = None, gh: Gh = facts.run_gh) -> int:
     parser = argparse.ArgumentParser(description="Facts for lead's brief")
     parser.add_argument("--save", action="store_true", help="save this as the snapshot for the next brief")
     args = parser.parse_args(argv)
     try:
-        config = load_config()
+        config = state.load_config()
         current = facts.gather(config["owner"], str(config["project"]), gh)
         path = snapshot_path()
         previous = json.loads(path.read_text()) if path.exists() else None
         result = build(current, previous)
         if args.save:
             state.write_atomic(path, json.dumps(current, indent=2))
-    except (BriefError, facts.FactsError, state.StateError, json.JSONDecodeError) as exc:
+    except (facts.FactsError, state.StateError, json.JSONDecodeError) as exc:
         print(f"brief: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))

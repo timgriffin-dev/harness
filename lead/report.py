@@ -22,8 +22,11 @@ lead never believes a report on its own word. This script checks it:
 - A named PR must exist, be open or merged, be on the named branch, and close the item.
 - A "done" build, review or ship needs a PR whose CI checks are green.
   No checks at all is not green.
-- A "done" spec needs its branch to exist on GitHub.
-- A "done" report can't also say evals failed.
+- A "done" spec needs its branch to exist on GitHub, and every eval it counts
+  shown failing first: `passed == 0` and `failed > 0`. A spec counts only the
+  evals that must fail first; regression guards that already pass are marked
+  in the spec's table and named in the summary, not counted.
+- A "done" build, review or ship can't also say evals failed.
 
 Usage:
     report.py check FILE    (or - for stdin)
@@ -112,8 +115,15 @@ def check_report(rep: dict, gh: Gh = facts.run_gh) -> dict:
     reasons: list[str] = []
     waiting = False
 
-    if done and rep["evals"]["failed"] > 0:
-        reasons.append(f"says done but reports {rep['evals']['failed']} failing eval(s)")
+    passed, failed = rep["evals"]["passed"], rep["evals"]["failed"]
+    if done and rep["step"] == "spec":
+        if passed > 0:
+            reasons.append(f"a done spec shows every eval failing first, but {passed} eval(s) already pass"
+                           " (count only failing-first evals; name passing guards in the summary)")
+        elif failed == 0:
+            reasons.append("a done spec needs evals, shown failing first; it reports none")
+    elif done and failed > 0:
+        reasons.append(f"says done but reports {failed} failing eval(s)")
 
     if rep["pr"] is not None:
         try:

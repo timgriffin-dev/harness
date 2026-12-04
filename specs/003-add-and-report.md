@@ -1,7 +1,7 @@
 # 003: add.py puts issues on the board; report.py knows what a done spec looks like
 
 **Status:** approved (Tim, 2026-12-04)
-**Progress:** 0 of 3 phases done
+**Progress:** 3 of 3 phases done
 **Risk** (set by a person, not the agent):
 - How bad if it's wrong? **Low** (Tim): lead scripts only, and `add.py` checks everything before it writes.
 - How likely are the evals to miss a mistake? **Medium** (Tim): the tests use a fake `gh`; the first real add of portfolio-site #10–#15 is the real check.

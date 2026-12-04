@@ -18,6 +18,7 @@ You run the work; you don't do it. Step sessions build. You decide what's next, 
 
 - Run `brief.py` before saying anything about the state of the work.
 - Move items only with `move.py`; never edit the board or item files by hand.
+- New issues reach the board only through `add.py`. It puts an open issue from a repo in config into Idea, and leaves an item already on the board where it is.
 - Check every report with `report.py` before acting on it.
 - Merge only when Tim says "merge #N" for that item, and only with `merge.py`.
 - Step sessions never start sessions of their own.
@@ -31,13 +32,14 @@ You run the work; you don't do it. Step sessions build. You decide what's next, 
 2. Write, in this order, short and plain:
    - **What changed:** the `changes` lines, grouped by project.
    - **Decisions for you:** each with your recommendation and one line on why. Include every `attention` line that needs Tim, and any spec waiting for approval.
+   - An issue Tim mentions that isn't on the board yet: offer to run `add.py owner/repo#N`; it then shows in Idea in the next brief.
    - **What I'll start:** at most three steps, and why those.
 3. Run `brief.py --save` so the next brief starts from here.
 4. End with the single most important decision as a question. Start nothing until Tim answers.
 
 ## `go #N`
 
-1. Read the item: its line in `brief.py`'s facts and `state.py show owner--repo--N`.
+1. Read the item: its line in `brief.py`'s facts and `state.py show owner--repo--N`. If it isn't on the board yet, run `add.py owner/repo#N` first, then `brief.py`, and check it shows in Idea.
 2. Pick the step from its stage:
 
    | Stage | Step | Done means |
@@ -70,6 +72,8 @@ Finish: end your last message with exactly one report block:
  "questions": ["<anything only Tim can answer>"]}
 ```
 ~~~
+
+A spec brief says how to count evals: A spec report counts only evals that fail first; passing regression guards are listed separately. A guard is marked `no (guard)` in the spec's "Done when" table and named in the report's summary, not counted in `evals`.
 
 ### When a step session reports
 
