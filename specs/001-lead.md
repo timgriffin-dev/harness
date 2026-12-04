@@ -1,7 +1,7 @@
 # 001: lead, the session that runs the work
 
-**Status:** draft
-**Progress:** 0 of 5 phases done
+**Status:** in progress (approved 2026-12-04)
+**Progress:** 1 of 5 phases done (phase 1, facts script)
 **Risk** (set by a person, not the agent):
 - How bad if it's wrong? medium (it moves the board and starts sessions, but never merges or pushes to `main`)
 - How likely are the evals to miss a mistake? medium (the scripts are well covered; the skill's judgment is only checked by real use)
