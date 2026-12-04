@@ -3,8 +3,8 @@
 **Status:** draft
 **Progress:** 0 of 5 phases done
 **Risk** (set by a person, not the agent):
-- How bad if it's wrong? _to set_ (lean: medium. It moves the board and starts sessions, but never merges or pushes to `main`)
-- How likely are the evals to miss a mistake? _to set_ (lean: medium. The scripts are well covered; the skill's judgment is only checked by real use)
+- How bad if it's wrong? medium (it moves the board and starts sessions, but never merges or pushes to `main`)
+- How likely are the evals to miss a mistake? medium (the scripts are well covered; the skill's judgment is only checked by real use)
 
 ## Goal
 
@@ -62,7 +62,7 @@ E1 to E7 run in CI once CI exists (issue #3).
 |----------|--------|-----|
 | Name | `lead` | Short; says what it does without sounding like a chatbot |
 | Commands | `brief`, `go`, `wrap` | You spend attention on decisions, not on asking for status |
-| Work list | The GitHub Project board | Already exists, visible from a phone, no new tool to maintain |
+| Work list | One GitHub Project board for all projects, using GitHub's built-in Repository field; a saved view per repo | `brief` needs to see everything competing for your attention in one place; GitHub boards take issues from many repos natively |
 | What moves an item forward | Passing evals in CI, checked by a script | A session's own claim of "done" isn't proof |
 | Where lead's state lives | `~/.harness/`, outside every repo | Works across all projects; private details never land in a public repo |
 | Scripts | Python standard library plus `gh` | Nothing to install, so "the check failed" never means "a package was missing" |
@@ -74,4 +74,3 @@ E1 to E7 run in CI once CI exists (issue #3).
 | Should `~/.harness/` sync across machines (e.g. as a private repo)? | no | Not yet; one laptop for now | medium | Low: easy to turn into a repo later |
 | Card format: JSON block or Markdown fields? | no | A fenced JSON block, so scripts parse it without guessing | medium | Low: only the checker reads it |
 | May lead start the next step on its own when the previous one passes its evals? | no | Not in this spec; it asks in `brief` | high | Medium: decides how much it runs unattended |
-| One board for all projects, or one per repo? | yes | One board for everything, with a Repo field | medium | Medium: changes how the facts script reads items |
