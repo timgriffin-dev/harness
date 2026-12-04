@@ -75,6 +75,7 @@ Every eval failing first was checked on 2026-12-04: `python3 evals/run_evals.py 
 | Install scope in a project | `--scope project`, with `.claude/settings.json` committed | The repo records that it uses harness, so a fresh clone or a new session gets it without setup |
 | Git secret-scan hook | Stays a file in each repo | It must run for plain `git commit`, and the plugin folder moves on every update |
 | Install and update evals | Real `claude plugin` commands in a sandbox with its own `CLAUDE_CONFIG_DIR` | Tests the real thing without touching Tim's settings; installing from a local marketplace needs no login or model calls (checked) |
+| Updates | Automatic: auto-update on for the harness marketplace on Tim's machine | Tim decided on 2026-12-04; every merge to `main` has passed CI first |
 | Where E2 to E7 live until built | `evals/plugin.toml`, tests in `tests/plugin/` | Failing evals on a spec branch shouldn't turn harness's own CI red; phase 3 moves the CI-safe ones in |
 
 ## Open questions
@@ -82,5 +83,4 @@ Every eval failing first was checked on 2026-12-04: `python3 evals/run_evals.py 
 | Question | Blocking? | Lean | Confidence | Impact if wrong |
 |----------|-----------|------|------------|-----------------|
 | Phases 4 and 5 change things outside this repo: a PR in portfolio-site, and Tim's own `~/.claude` setup (remove the `lead` symlink, install at user scope). Who does them: the build session, or Tim? | yes, for phases 4 and 5 | The build session opens the portfolio-site PR (on a branch, merged on Tim's word); Tim does phase 5 himself, since it changes his own setup | medium | Low: either way the evals are the same |
-| Should updates be automatic (turn on auto-update for the harness marketplace) or run by hand with `claude plugin update harness@harness`? | no | Automatic for Tim's machine, since every merge to `main` has passed CI; revisit when someone else uses it | medium | Medium: a bad merge reaches every repo at its next start instead of when Tim chooses |
 | Rename the skill to keep `/lead`, or accept `/harness:lead`? | no | Accept `/harness:lead`; lead triggers on "brief", "go #N" and "wrap" anyway | high | Low: only the slash name changes |
