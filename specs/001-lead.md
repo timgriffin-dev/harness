@@ -1,7 +1,7 @@
 # 001: lead, the session that runs the work
 
 **Status:** in progress (approved 2026-12-04)
-**Progress:** 4 of 5 phases done (phases 1–4: facts script, item files, report checker, gated board moves)
+**Progress:** 5 of 6 phases done (phases 1–4b: facts script, item files, report checker, gated board moves, gated merge)
 **Risk** (set by a person, not the agent):
 - How bad if it's wrong? medium (it moves the board and starts sessions, but never merges or pushes to `main`)
 - How likely are the evals to miss a mistake? medium (the scripts are well covered; the skill's judgment is only checked by real use)
@@ -21,6 +21,7 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
 - **Two levels only:** lead and the sessions it starts. Those sessions never start sessions of their own.
 - **The report:** every step ends with a short, fixed-format report (item, step, result, PR, eval results). Lead checks the report against GitHub before it believes it.
 - **The gate:** an item moves to Review or Done only when its PR exists and its CI evals are green.
+- **Merging, on your word:** lead merges only when you tell it to in chat ("merge #N"), and only through a script that refuses unless the PR is open, not a draft, closes the item, has no conflicts and has green CI. After merging, the item moves to Done through the same gate.
 - **Item files:** one small file per item in `~/.harness/items/`, outside every repo, so a fresh lead chat picks up where the last one stopped.
 - **Scripts do the mechanics, the model does the judgment.** Reading GitHub, checking reports, writing item files and moving the board are scripts (Python standard library and the `gh` CLI). Choosing what's next and writing briefs are the model's job.
 
@@ -28,7 +29,7 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
 
 - The steps lead hands out (`spec`, `build`, `review`, `ship`). Each gets its own spec after this one.
 - Running anything without you: lead starts a session only after you say so in a reply to `brief` or with `go`.
-- Merging. You always merge.
+- Merging on its own. Lead never merges unless you tell it to for that item.
 - Lessons that come back at the right moment (memory). Later.
 
 ## Done when
@@ -41,10 +42,11 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
 | E4 | Report checker accepts a true report and rejects one whose PR doesn't exist or whose CI is red | `python3 -m unittest tests/test_lead_report.py` | exit 0 | yes |
 | E5 | The board refuses to move an item to Review or Done while its evals are red | `python3 -m unittest tests/test_lead_move.py` | exit 0 | yes |
 | E6 | Item files are written safely: a write that fails halfway leaves the old file intact | `python3 -m unittest tests/test_lead_state.py` | exit 0 | yes |
-| E7 | The lead skill still states its commands and rules: removing any required line (the three commands, two levels only, never merge, the eval gate) makes this test fail | `python3 -m unittest tests/test_lead_skill.py` | exit 0 | yes |
+| E7 | The lead skill still states its commands and rules: removing any required line (the three commands, two levels only, merge only on your word, the eval gate) makes this test fail | `python3 -m unittest tests/test_lead_skill.py` | exit 0 | yes |
+| E9 | The merge script refuses a PR with red, running or missing CI, a draft, a conflict, or one that doesn't close the item, and never calls merge when it refuses (control: a green, mergeable PR merges and its item moves to Done) | `python3 -m unittest tests/test_lead_merge.py` | exit 0 | yes |
 | E8 | Real use: a week of real work runs through lead without anyone hand-editing an item file or the board | Graded by Tim, from the item files and the board history | Tim says yes | yes |
 
-E1 to E7 run in CI once CI exists (issue #3).
+E1 to E7 and E9 run in CI on every pull request (issue #3, done).
 
 ## Phases
 
@@ -54,6 +56,7 @@ E1 to E7 run in CI once CI exists (issue #3).
 | 2 | Item files and safe writes | E6 |
 | 3 | Report format and checker | E4 |
 | 4 | Board moves, gated by evals | E5 |
+| 4b | Merge on your word, gated by evals | E9 |
 | 5 | The lead skill: `brief`, `go`, `wrap`, starting sessions, and the prose check | E7, then E8 over the following week |
 
 ## Decisions
@@ -65,6 +68,7 @@ E1 to E7 run in CI once CI exists (issue #3).
 | Work list | One GitHub Project board for all projects, using GitHub's built-in Repository field; a saved view per repo | `brief` needs to see everything competing for your attention in one place; GitHub boards take issues from many repos natively |
 | What moves an item forward | Passing evals in CI, checked by a script | A session's own claim of "done" isn't proof |
 | Where lead's state lives | `~/.harness/`, outside every repo | Works across all projects; private details never land in a public repo |
+| Who merges | Lead, but only when you say "merge #N" in chat, through `merge.py` | You decided on 2026-12-04 that merging should be a script; the script's gate and your explicit word replace merging by hand. Protecting `main` (#4) makes GitHub enforce the CI part too |
 | Report format | A fenced `lead-report` JSON block in the session's last message | Scripts parse it without guessing; one block per step |
 | Scripts | Python standard library plus `gh` | Nothing to install, so "the check failed" never means "a package was missing" |
 
