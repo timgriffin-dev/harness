@@ -62,7 +62,7 @@ Every eval failing first was checked on 2026-12-04: `python3 evals/run_evals.py 
 | 2 | Skills: the `evals` skill; the lead skill reaches its scripts as `${CLAUDE_PLUGIN_ROOT}/lead/...` | E2, E3, E4 |
 | 3 | Install and update, end to end, in the sandbox; fix whatever the real install shows (files the cache leaves out, say). Move E2 to E4 into `evals/evals.toml`. PR, merged on Tim's word | E6, E7 |
 | 4 | portfolio-site installs from GitHub (needs phase 3 on `main`), commits `.claude/settings.json`, drops pointers to a harness clone. Its own PR in portfolio-site | E8 |
-| 5 | Tim's lead moves to the plugin: remove the symlink, install at user scope, run `brief` | E9 |
+| 5 | Tim's lead moves to the plugin, done by the build session: remove the symlink, install at user scope, run `brief` | E9 |
 
 ## Decisions
 
@@ -75,6 +75,7 @@ Every eval failing first was checked on 2026-12-04: `python3 evals/run_evals.py 
 | Install scope in a project | `--scope project`, with `.claude/settings.json` committed | The repo records that it uses harness, so a fresh clone or a new session gets it without setup |
 | Git secret-scan hook | Stays a file in each repo | It must run for plain `git commit`, and the plugin folder moves on every update |
 | Install and update evals | Real `claude plugin` commands in a sandbox with its own `CLAUDE_CONFIG_DIR` | Tests the real thing without touching Tim's settings; installing from a local marketplace needs no login or model calls (checked) |
+| Who does phases 4 and 5 | The build session: a portfolio-site PR (merged on Tim's word), and Tim's `~/.claude` switch (remove the `lead` link, install at user scope) | Tim decided on 2026-12-04 |
 | Updates | Automatic: auto-update on for the harness marketplace on Tim's machine | Tim decided on 2026-12-04; every merge to `main` has passed CI first |
 | Where E2 to E7 live until built | `evals/plugin.toml`, tests in `tests/plugin/` | Failing evals on a spec branch shouldn't turn harness's own CI red; phase 3 moves the CI-safe ones in |
 
@@ -82,5 +83,4 @@ Every eval failing first was checked on 2026-12-04: `python3 evals/run_evals.py 
 
 | Question | Blocking? | Lean | Confidence | Impact if wrong |
 |----------|-----------|------|------------|-----------------|
-| Phases 4 and 5 change things outside this repo: a PR in portfolio-site, and Tim's own `~/.claude` setup (remove the `lead` symlink, install at user scope). Who does them: the build session, or Tim? | yes, for phases 4 and 5 | The build session opens the portfolio-site PR (on a branch, merged on Tim's word); Tim does phase 5 himself, since it changes his own setup | medium | Low: either way the evals are the same |
 | Rename the skill to keep `/lead`, or accept `/harness:lead`? | no | Accept `/harness:lead`; lead triggers on "brief", "go #N" and "wrap" anyway | high | Low: only the slash name changes |
