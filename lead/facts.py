@@ -12,7 +12,7 @@ Output (stdout), one entry per board item, in board order:
     {"project": "...", "fetched_at": "...", "counts": {"Build": 1, ...},
      "items": [{"kind": "issue" | "draft", "repo": "owner/name" | null,
                 "number": 12 | null, "title": "...", "url": "..." | null,
-                "stage": "Build" | null, "state": "OPEN" | "CLOSED" | null,
+                "stage": "Build" | null, "labels": [...], "state": "OPEN" | "CLOSED" | null,
                 "pr": null | {"number", "url", "state", "draft", "branch",
                               "ci": "pass" | "fail" | "pending" | "none"}}]}
 
@@ -132,6 +132,7 @@ def summarize(board: Any, prs_by_repo: dict[str, list[dict]], issue_states_by_re
                 "title": content.get("title") or item.get("title"),
                 "url": content.get("url"),
                 "stage": stage,
+                "labels": list(item.get("labels") or []),
                 "state": issue_states_by_repo.get(repo, {}).get(number),
                 "pr": pick_pr(prs_by_repo.get(repo, []), number),
             })
@@ -144,6 +145,7 @@ def summarize(board: Any, prs_by_repo: dict[str, list[dict]], issue_states_by_re
                 "title": content.get("title") or item.get("title"),
                 "url": None,
                 "stage": stage,
+                "labels": list(item.get("labels") or []),
                 "state": None,
                 "pr": None,
             })

@@ -1,7 +1,7 @@
 # 001: lead, the session that runs the work
 
 **Status:** in progress (approved 2026-12-04)
-**Progress:** 5 of 6 phases done (phases 1–4b: facts script, item files, report checker, gated board moves, gated merge)
+**Progress:** 6 of 6 phases built. E8 (a week of real use) is the last eval
 **Risk** (set by a person, not the agent):
 - How bad if it's wrong? medium (it moves the board and starts sessions, but never merges or pushes to `main`)
 - How likely are the evals to miss a mistake? medium (the scripts are well covered; the skill's judgment is only checked by real use)
@@ -17,6 +17,8 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
   - `go #N`: start work on an item. Lead works out which step it's at and starts a session for it.
   - `wrap`: end of day. Saves where every item stands, writes a short retro, and files lessons as issues.
 - **Board stages:** Idea → Spec → Build → Review → Done, as the board's Status field.
+- **Work with no code** (a settings change) has no PR: it reaches Done only when a person closed its issue and it carries the `no-code` label.
+- **Settings** in `~/.harness/config.json`: board owner and number, and where each repo is cloned.
 - **Starting sessions:** lead starts each step as its own session, with a brief built from the issue and its spec. Where the platform can't start sessions, lead prints the brief to paste into a fresh chat instead.
 - **Two levels only:** lead and the sessions it starts. Those sessions never start sessions of their own.
 - **The report:** every step ends with a short, fixed-format report (item, step, result, PR, eval results). Lead checks the report against GitHub before it believes it.
@@ -27,7 +29,7 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
 
 ## Out of scope
 
-- The steps lead hands out (`spec`, `build`, `review`, `ship`). Each gets its own spec after this one.
+- Full skills for the steps lead hands out (`spec`, `build`, `review`). The lead skill briefs each one; each gets its own spec after this one.
 - Running anything without you: lead starts a session only after you say so in a reply to `brief` or with `go`.
 - Merging on its own. Lead never merges unless you tell it to for that item.
 - Lessons that come back at the right moment (memory). Later.
@@ -44,9 +46,10 @@ One long-running chat, **lead**, hands out work to fresh sessions, checks what c
 | E6 | Item files are written safely: a write that fails halfway leaves the old file intact | `python3 -m unittest tests/test_lead_state.py` | exit 0 | yes |
 | E7 | The lead skill still states its commands and rules: removing any required line (the three commands, two levels only, merge only on your word, the eval gate) makes this test fail | `python3 -m unittest tests/test_lead_skill.py` | exit 0 | yes |
 | E9 | The merge script refuses a PR with red, running or missing CI, a draft, a conflict, or one that doesn't close the item, and never calls merge when it refuses (control: a green, mergeable PR merges and its item moves to Done) | `python3 -m unittest tests/test_lead_merge.py` | exit 0 | yes |
+| E10 | `brief.py` reports what changed since the last saved brief and what needs attention, from fresh facts, and saves only when asked (control: quiet items raise nothing) | `python3 -m unittest tests/test_lead_brief.py` | exit 0 | yes |
 | E8 | Real use: a week of real work runs through lead without anyone hand-editing an item file or the board | Graded by Tim, from the item files and the board history | Tim says yes | yes |
 
-E1 to E7 and E9 run in CI on every pull request (issue #3, done).
+E1 to E7, E9 and E10 run in CI on every pull request (issue #3, done).
 
 ## Phases
 
@@ -57,7 +60,7 @@ E1 to E7 and E9 run in CI on every pull request (issue #3, done).
 | 3 | Report format and checker | E4 |
 | 4 | Board moves, gated by evals | E5 |
 | 4b | Merge on your word, gated by evals | E9 |
-| 5 | The lead skill: `brief`, `go`, `wrap`, starting sessions, and the prose check | E7, then E8 over the following week |
+| 5 | The lead skill (`skills/lead/SKILL.md`): `brief`, `go`, `wrap`, starting sessions, handling reports; `brief.py`; the no-code path to Done; the prose check | E7, E10, then E8 over the following week |
 
 ## Decisions
 
@@ -69,6 +72,8 @@ E1 to E7 and E9 run in CI on every pull request (issue #3, done).
 | What moves an item forward | Passing evals in CI, checked by a script | A session's own claim of "done" isn't proof |
 | Where lead's state lives | `~/.harness/`, outside every repo | Works across all projects; private details never land in a public repo |
 | Who merges | Lead, but only when you say "merge #N" in chat, through `merge.py` | You decided on 2026-12-04 that merging should be a script; the script's gate and your explicit word replace merging by hand. Protecting `main` (#4) makes GitHub enforce the CI part too |
+| Shipping | A `build` ends with a pushed branch and an open PR with green CI; "ship" is lead merging on Tim's word | `report.py` already needs green CI for a done build, so a separate ship session would only repeat it |
+| Work with no code | Done when a person closed the issue and it's labeled `no-code` | Settings changes have no PR to gate on; a person closing the issue with evidence is the check (found when protecting `main`, #4) |
 | Report format | A fenced `lead-report` JSON block in the session's last message | Scripts parse it without guessing; one block per step |
 | Scripts | Python standard library plus `gh` | Nothing to install, so "the check failed" never means "a package was missing" |
 

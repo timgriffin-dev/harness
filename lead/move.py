@@ -8,6 +8,8 @@ The gate:
 - **Done** needs that PR merged (a person merges) and green CI.
 - Red CI, CI still running, or no CI at all: refused.
 - Earlier stages need nothing, and moving back is always allowed.
+- Work with no code (a settings change, say) has no PR. It may go straight to
+  **Done** only if its issue carries the `no-code` label and a person closed it.
 
 Facts are read fresh from GitHub right before every move, never from memory.
 Every move and every refusal is logged in the item's file (see state.py).
@@ -35,6 +37,7 @@ import state  # noqa: E402
 
 STAGES = ["Idea", "Spec", "Build", "Review", "Done"]
 STAGE_FIELD = "Status"
+NO_CODE_LABEL = "no-code"
 ITEM = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 
 Gh = Callable[[list[str]], Any]
@@ -53,6 +56,10 @@ def gate(item: dict, to: str) -> list[str]:
         return []
     pr = item.get("pr")
     if pr is None:
+        if to == "Done" and NO_CODE_LABEL in (item.get("labels") or []):
+            if item.get("state") == "CLOSED":
+                return []
+            return [f"a {NO_CODE_LABEL} item reaches Done only after a person has closed its issue"]
         return [f"no PR closes this item, so there are no evals to trust for {to}"]
     reasons = []
     ci = pr.get("ci")

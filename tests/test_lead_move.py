@@ -30,7 +30,9 @@ GREEN, RED, RUNNING = [check("SUCCESS")], [check("FAILURE")], [check(None, statu
 class FakeGh:
     """Stand-in for `gh`, holding one board with issue o/r#12."""
 
-    def __init__(self, stage="Build", pr_state=None, checks=None, options=STAGE_OPTIONS):
+    def __init__(self, stage="Build", pr_state=None, checks=None, options=STAGE_OPTIONS, issue_state="OPEN", labels=()):
+        self.issue_state = issue_state
+        self.labels = list(labels)
         self.stage = stage
         self.pr_state = pr_state  # None means no PR
         self.checks = checks if checks is not None else GREEN
@@ -40,7 +42,7 @@ class FakeGh:
     def __call__(self, args):
         if args[:2] == ["project", "item-list"]:
             return {"items": [{
-                "id": "PVTI_12", "title": "Twelve", "status": self.stage,
+                "id": "PVTI_12", "title": "Twelve", "status": self.stage, "labels": self.labels,
                 "content": {"type": "Issue", "number": 12, "title": "Twelve", "repository": "o/r",
                             "url": "https://github.com/o/r/issues/12"},
             }], "totalCount": 1}
@@ -51,7 +53,7 @@ class FakeGh:
                      "headRefName": "feature", "closingIssuesReferences": [{"number": 12}],
                      "statusCheckRollup": self.checks}]
         if args[:2] == ["issue", "list"]:
-            return [{"number": 12, "state": "OPEN"}]
+            return [{"number": 12, "state": self.issue_state}]
         if args[:2] == ["project", "view"]:
             return {"id": "PVT_project"}
         if args[:2] == ["project", "field-list"]:
@@ -120,6 +122,31 @@ class GateTest(MoveTestCase):
     def test_control_done_moves_when_merged_and_green(self):
         gh = FakeGh(stage="Review", pr_state="MERGED", checks=GREEN)
         self.assert_moved(self.move("Done", gh), gh, "Done")
+
+
+class NoCodeTest(MoveTestCase):
+    """Work with no PR (a settings change, say) reaches Done only when a person
+    closed the issue and it carries the no-code label."""
+
+    def test_closed_no_code_item_reaches_done_without_a_pr(self):
+        gh = FakeGh(stage="Idea", pr_state=None, issue_state="CLOSED", labels=["no-code"])
+        self.assert_moved(self.move("Done", gh), gh, "Done")
+
+    def test_open_no_code_item_is_refused(self):
+        gh = FakeGh(stage="Idea", pr_state=None, issue_state="OPEN", labels=["no-code"])
+        self.assert_refused(self.move("Done", gh), gh, "closed")
+
+    def test_closed_item_without_the_label_still_needs_a_pr(self):
+        gh = FakeGh(stage="Idea", pr_state=None, issue_state="CLOSED", labels=[])
+        self.assert_refused(self.move("Done", gh), gh, "no PR")
+
+    def test_no_code_label_never_skips_red_ci_on_a_real_pr(self):
+        gh = FakeGh(stage="Review", pr_state="MERGED", checks=RED, issue_state="CLOSED", labels=["no-code"])
+        self.assert_refused(self.move("Done", gh), gh, "red")
+
+    def test_no_code_never_reaches_review(self):
+        gh = FakeGh(stage="Idea", pr_state=None, issue_state="CLOSED", labels=["no-code"])
+        self.assert_refused(self.move("Review", gh), gh, "no PR")
 
 
 class OtherMovesTest(MoveTestCase):
