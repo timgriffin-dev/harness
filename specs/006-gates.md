@@ -1,7 +1,7 @@
 # 006: Gates: brief.py lists Tim's gates; only those reach him
 
 **Status:** approved (Tim, 2026-12-05, in the spec session: "approved, medium and medium, lean yes on both")
-**Progress:** 0 of 5 phases done
+**Progress:** 1 of 5 phases done
 **Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
 - How bad if it's wrong? **medium**. Nothing here merges or writes to GitHub, and a missed `merge` gate only delays a merge. But a wrongly closed `spec-approval` gate lets lead start a build Tim never approved, and a dropped `refusal` or `machine` gate stalls an item silently.
 - How likely are the evals to miss a mistake? **medium**. Working out gates is pure code over facts and item files, covered by unit tests with controls. Whether lead puts only gates to Tim, phrased the agreed way, and whether step sessions record answers honestly, is only checked by real use (E10).
@@ -154,6 +154,8 @@ Guards already passing, not counted: E5's `test_budget_one_item` (today's call l
 | Computed kinds in the handoff | `handoff.py` refuses them | Spec 004's handover: what facts can show drops out, so two leads never disagree with the board |
 | How a gate is phrased | Result first, recommendation, one line why: a skill rule, not code | Tim, 2026-12-04. Lead writes the words; `detail` gives it the facts |
 | Gate `detail` text | Fixed wording plus facts; question text and refusal reasons are the only quoted text | Keeps the JSON small and predictable for agents; Tim's words stay in the item log |
+| Spec Status line and `spec-approval` | Not read: the item file's `approval` is the only record | Build took the spec session's lean (open question 2), per lead's brief, 2026-12-05 |
+| Report rejects before a gate | Two in a row (`rejects` >= 2) | Build took the spec session's lean (open question 3), per lead's brief, 2026-12-05 |
 
 ## Open questions
 
