@@ -8,6 +8,8 @@ E8 (CaseTest): repo names compare to config case-insensitively.
 
 Spec 005, E7 (NewIssueTest): `add.py --new` files a report's follow-up as an
 issue and puts it in Idea, unless an open issue with the same title exists.
+Spec 005, E16 (FiledButNotAddedTest): when the issue is filed but the board add
+fails, the error names the filed issue, so nobody files it again.
 """
 
 import contextlib
@@ -396,6 +398,32 @@ class NewIssueTest(AddTestCase):
     def test_control_the_old_form_still_adds_an_existing_issue(self):
         self.assertEqual(self.run_cli("o/r#12", FakeGh()), 0)
         self.assertEqual(self.result()["outcome"], "added")
+
+
+class FiledButNotAddedTest(AddTestCase):
+    """E16: the issue was filed, then the board add failed: the error names the issue."""
+
+    def run_new(self, gh):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = add.main(["--new", "o/r", "--title", "Brief shows stale CI", "--why", "w"], gh=gh)
+        return code, err.getvalue()
+
+    def test_a_failed_board_add_names_the_filed_issue(self):
+        gh = FilingGh(total=600)  # a partly read board makes the add fail
+        code, err = self.run_new(gh)
+        self.assertEqual(code, 2)
+        self.assertEqual(len(gh.created), 1)
+        self.assertIn("o/r#30", err)
+        self.assertIn("add.py o/r#30", err)
+
+    def test_control_a_failure_before_filing_names_no_issue(self):
+        gh = FilingGh()
+        gh.open = None  # the open issues can't be read
+        code, err = self.run_new(gh)
+        self.assertEqual(code, 2)
+        self.assertEqual(gh.created, [])
+        self.assertNotIn("#30", err)
 
 
 if __name__ == "__main__":

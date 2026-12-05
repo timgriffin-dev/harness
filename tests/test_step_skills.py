@@ -6,6 +6,9 @@ E1 (SpecSkillTest), E2 (BuildSkillTest), E3 (ReviewSkillTest): each skill
 states its step's rules, word for word, and ends with a lead-report template
 that report.py accepts for that step once its placeholders are filled.
 E4 (SharedRulesTest): every step skill states the rules all steps share.
+E14 (SafetyRulesTest): the review fix-up's lines: every step skill keeps the
+old brief's safety rules, spec and build make sure they're on a branch of their
+own, and the review finds the right repo, the right PR and the right runner.
 
 Removing any required line makes a test fail and names exactly that line
 (ablation, as in tests/test_lead_skill.py).
@@ -64,6 +67,24 @@ REQUIRED = {
         "change nothing": "Change nothing: no edits, commits, pushes, or PR comments. Findings go only in your report.",
         "recheck mode": "In recheck mode, check only the fixes the brief lists, and run the evals; don't review anything else.",
         "how to count": "`findings` counts must-fix and nit findings and names the commit you reviewed.",
+    },
+}
+
+# Spec 005, E14 (from the review of PR #25).
+SAFETY = {
+    "this repo only": "Work only in this item's repo: never edit, commit or push in another.",
+    "never push to main": "Never push to `main` or the repo's default branch, and never bypass a pre-commit or secret-scan hook.",
+}
+OWN_BRANCH = ("Before writing anything, check `git branch --show-current`: if it is the repo's default branch, "
+              "or empty, create a branch of your own with `git switch -c <step>/<N>-<short-name>` and work there.")
+FIXUP = {
+    "spec": {"own branch": OWN_BRANCH, **SAFETY},
+    "build": {"own branch": OWN_BRANCH, **SAFETY},
+    "review": {
+        **SAFETY,
+        "right repo": "Take the repo's folder from the notes first, and check that `git -C <repo> remote get-url origin` names owner/repo before you review anything.",
+        "right PR": "Find the PR by what it closes: the open PR whose `closingIssuesReferences` (or a \"Closes owner/repo#N\" line) names the item.",
+        "harness reviews its own runner": "When the repo under review is harness itself, run the evals with your checkout's own `evals/run_evals.py`, so you test the PR's runner, not the installed one.",
     },
 }
 
@@ -189,6 +210,23 @@ class SharedRulesTest(unittest.TestCase):
             for name, line in SHARED.items():
                 with self.subTest(step=step, rule=name):
                     self.assertEqual(missing(text.replace(line, ""), SHARED), [name])
+
+
+class SafetyRulesTest(unittest.TestCase):
+    """E14: the fix-up's rules are in each step skill; removing one is caught and named."""
+
+    def test_every_skill_states_its_fixup_rules(self):
+        for step, required in FIXUP.items():
+            with self.subTest(step=step):
+                self.assertTrue(SKILLS[step].exists(), f"skills/{step}/SKILL.md doesn't exist yet")
+                self.assertEqual(missing(SKILLS[step].read_text(), required), [])
+
+    def test_removing_a_fixup_rule_is_caught_and_named(self):
+        for step, required in FIXUP.items():
+            text = SKILLS[step].read_text()
+            for name, line in required.items():
+                with self.subTest(step=step, rule=name):
+                    self.assertEqual(missing(text.replace(line, ""), required), [name])
 
 
 if __name__ == "__main__":

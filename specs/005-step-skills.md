@@ -1,7 +1,7 @@
 # 005: The spec, build and review step skills
 
 **Status:** approved (Tim, 2026-12-05)
-**Progress:** 4 of 4 phases done (E1–E11 pass; E12 and E13 wait for real runs)
+**Progress:** 4 of 5 phases done (phase 5 is the review fix-up)
 **Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
 - How bad if it's wrong? **medium**. Every step session runs through these skills, so a wrong rule repeats on every item; but nothing here can merge, and `report.py` still checks every claim against GitHub.
 - How likely are the evals to miss a mistake? **high**. The unit tests prove the rules are written down and the report format is checked, not that a session follows them. Only real runs (E12, E13) show that.
@@ -170,11 +170,16 @@ README's "You get" lists the three new skills; the plugin's manifest description
 | E11 | All of harness's evals pass, so nothing else broke | `python3 evals/run_evals.py` | exit 0 | yes (E1 to E9 fail inside `runner-tests`) |
 | E12 | Real use, build: the next real build run through `/harness:build` commits each phase separately, waits for its checks, ends with a report that `report.py` accepts, and doesn't merge | Graded by Tim (or lead, from the report and the PR), on the first real item | Tim says yes | not counted (no skill yet) |
 | E13 | Real use, review: lead runs `/harness:review` as a subagent on a sample branch with a planted bug; the bug comes back as a must-fix finding, and the subagent changed nothing | Graded by Tim, against the planted bug | Tim says yes | not counted (no skill yet) |
+| E14 | Review fix-up (PR #25): all three skills keep the old brief's safety rules (this repo only; never push to `main` or the default branch, never bypass a hook); spec and build make sure they're on a branch of their own; the review checks the repo's `origin`, finds the PR by what it closes, and runs harness's own checkout runner when reviewing harness (removing any line is caught and named) | `python3 -m unittest tests/test_step_skills.py -k SafetyRulesTest` | exit 0 | yes (14 failures: no skill has these lines) |
+| E15 | `report.py` rejects a spec or build, whatever its result, whose branch is the repo's default branch, and one whose default branch can't be read (controls: a branch named `main` where the default is `trunk`, and a feature branch, are accepted) | `python3 -m unittest tests/test_lead_report.py -k DefaultBranchTest` | exit 0 | yes (4 failures; both controls pass) |
+| E16 | When `add.py --new` files the issue but the board add fails, the error names the filed issue and the `add.py owner/repo#N` to finish it (control: a failure before filing names none) | `python3 -m unittest tests/test_lead_add.py -k FiledButNotAddedTest` | exit 0 | yes (1 failure; the control passes) |
 
 E1 to E9 are unit tests in the existing style (temp `$HARNESS_HOME`, fake `gh`, ablation for skill text); none touches the real `~/.harness/` or `~/.claude/`. They run inside `runner-tests`, like specs 003 and 004. E12 and E13 run after the build and aren't counted in the spec report.
 
 Baseline, run 2026-12-05 on this branch (from `origin/main` at 69cc7fc) before any code: every counted eval fails.
 E1 5 failures, E2 4, E3 4 (each "skills/<step>/SKILL.md doesn't exist yet"); E4 4 failures in `SharedRulesTest` (its `CheckerTest` controls pass); E5 2 errors (`unknown field(s): followups`; its control passes); E6 1 failure and 5 errors (`findings` is an unknown field, and a review without findings is accepted; its control passes); E7 6 errors (argparse rejects `--new`; the old-form control passes); E8 1 failure (no note on a plain run; its three controls pass); E9 23 failures (the four new lines are missing, the old-rule ablation fails with them, and the lead skill still holds a `lead-report` block); E11 `run_evals.py` 3 of 4 passed, `runner-tests` with 42 failures and 13 errors, all in the new tests. Every test that existed before this spec still passes.
+
+E14 to E16 came from lead's review of PR #25 (at c0582c8, 2026-12-05); their baseline was run on that commit plus the new tests, before any fix.
 
 E10 is a guard: it passes today and must keep passing once the skills ship (it checks every `${CLAUDE_PLUGIN_ROOT}` path they use). It isn't counted.
 
@@ -186,6 +191,7 @@ E10 is a guard: it passes today and must keep passing once the skills ship (it c
 | 2 | `add.py --new` (with a text-mode `gh` call); `brief.py`'s writer note on plain runs | E7, E8 |
 | 3 | The three step skills | E1, E2, E3, E4 (E10 stays green) |
 | 4 | The lead skill (brief template, review subagent with session fallback, report routing, follow-ups), README, plugin description | E9, then E11; E12 and E13 on the next real items |
+| 5 | Review fix-up (PR #25 at c0582c8): safety rules in every step skill, the default-branch check in `report.py`, the review's repo, PR and runner, the lead's review prompt, `add.py --new`'s half-done error | E14, E15, E16 (E11 stays green) |
 
 ## Decisions
 

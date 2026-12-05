@@ -9,6 +9,8 @@ a done build still means no failing evals.
 Spec 005, eval E5 (FollowupsTest): a report may list follow-ups for lead to file.
 Spec 005, eval E6 (ReviewFindingsTest): a done review counts its findings and
 names the commit it reviewed, which must be the PR's head.
+Spec 005, eval E15 (DefaultBranchTest): a spec or build on the repo's default
+branch is rejected.
 """
 
 import contextlib
@@ -51,11 +53,15 @@ def running():
     return [{"__typename": "CheckRun", "name": "evals", "status": "IN_PROGRESS", "conclusion": None}]
 
 
-def fake_gh(prs=None, branches=("feature",)):
+def fake_gh(prs=None, branches=("feature",), default="main"):
     """A stand-in for `gh`: prs maps (repo, number) to a PR's JSON."""
     prs = prs if prs is not None else {("o/r", 7): pr_json()}
 
     def gh(args):
+        if args[0] == "api" and "/branches/" not in args[1]:
+            if default is None:
+                raise facts.FactsError("gh api failed: Not Found (HTTP 404)")
+            return {"full_name": args[1].split("/", 1)[1], "default_branch": default}
         if args[:2] == ["pr", "view"]:
             key = (args[args.index("-R") + 1], int(args[2]))
             if key not in prs:
@@ -342,6 +348,40 @@ class ReviewFindingsTest(unittest.TestCase):
 
     def test_control_a_build_without_findings_is_still_accepted(self):
         self.assertEqual(self.check(GOOD)["verdict"], "accept")
+
+
+class DefaultBranchTest(unittest.TestCase):
+    """E15: a spec or build never lands on the repo's default branch (review of PR #25)."""
+
+    def spec_on(self, branch, result="done"):
+        return with_changes(step="spec", result=result, branch=branch, pr=None, evals={"passed": 0, "failed": 3})
+
+    def test_a_done_spec_on_main_is_rejected(self):
+        verdict = report.check_report(self.spec_on("main"), gh=fake_gh(branches=("feature", "main")))
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("default branch" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_a_blocked_spec_on_main_is_rejected_too(self):
+        verdict = report.check_report(self.spec_on("main", result="blocked"), gh=fake_gh(branches=("main",)))
+        self.assertEqual(verdict["verdict"], "reject")
+
+    def test_a_build_on_the_default_branch_is_rejected(self):
+        gh = fake_gh(prs={("o/r", 7): pr_json(branch="trunk")}, default="trunk")
+        verdict = report.check_report(with_changes(branch="trunk"), gh=gh)
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("default branch" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_an_unreadable_default_branch_is_rejected(self):
+        verdict = report.check_report(self.spec_on("feature"), gh=fake_gh(default=None))
+        self.assertEqual(verdict["verdict"], "reject")
+
+    def test_control_a_branch_named_main_is_fine_where_main_is_not_the_default(self):
+        verdict = report.check_report(self.spec_on("main"), gh=fake_gh(branches=("main",), default="trunk"))
+        self.assertEqual(verdict["verdict"], "accept", verdict["reasons"])
+
+    def test_control_a_feature_branch_is_accepted(self):
+        self.assertEqual(report.check_report(self.spec_on("feature"), gh=fake_gh())["verdict"], "accept")
+        self.assertEqual(report.check_report(GOOD, gh=fake_gh())["verdict"], "accept")
 
 
 class CliTest(unittest.TestCase):
