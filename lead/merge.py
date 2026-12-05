@@ -11,7 +11,9 @@ its own. The script then refuses unless the PR:
 
 It merges exactly the commit CI checked (GitHub refuses if anything was pushed
 since), then moves the item to Done through move.py's gate. Every merge and
-every refusal is logged in the item's file.
+every refusal is logged in the item's file. A refusal that isn't transient
+(CI still running, GitHub still checking mergeability) is also recorded as
+the item's `refusal`, a gate for Tim; a later merge clears it.
 
 Usage:
     merge.py --owner OWNER --project NUMBER owner/repo#12
@@ -31,6 +33,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facts  # noqa: E402
+import gates  # noqa: E402
 import move  # noqa: E402
 import state  # noqa: E402
 
@@ -94,6 +97,7 @@ def merge(owner: str, project: str, ref: str, gh: Gh = facts.run_gh) -> dict:
         reasons = gate(pr, number)
     if reasons:
         state.add_log(key, f"merge refused: {'; '.join(reasons)}")
+        gates.record_refusal(key, "merge", reasons)
         return {"outcome": "refused", "reasons": reasons}
 
     result = gh(["api", "-X", "PUT", f"repos/{repo}/pulls/{pr['number']}/merge",
@@ -102,6 +106,7 @@ def merge(owner: str, project: str, ref: str, gh: Gh = facts.run_gh) -> dict:
         state.add_log(key, f"GitHub refused to merge PR #{pr['number']}: {result.get('message')}")
         raise MergeError(f"GitHub refused to merge PR #{pr['number']}: {result.get('message')}")
     state.add_log(key, f"merged PR #{pr['number']} at {pr['headRefOid'][:7]}")
+    gates.clear_refusal(key)
 
     moved = move.move(owner, project, ref, "Done", gh=gh)
     return {"outcome": "merged", "reasons": [], "pr": pr["number"], "board": moved}

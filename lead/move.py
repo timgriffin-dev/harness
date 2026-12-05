@@ -12,7 +12,9 @@ The gate:
   **Done** only if its issue carries the `no-code` label and a person closed it.
 
 Facts are read fresh from GitHub right before every move, never from memory.
-Every move and every refusal is logged in the item's file (see state.py).
+Every move and every refusal is logged in the item's file (see state.py). A
+refusal lead can't resolve by waiting (anything but CI still running) is also
+recorded as the item's `refusal`, a gate for Tim; a later move clears it.
 
 Usage:
     move.py --owner OWNER --project NUMBER owner/repo#12 STAGE
@@ -33,6 +35,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facts  # noqa: E402
+import gates  # noqa: E402
 import state  # noqa: E402
 
 STAGES = ["Idea", "Spec", "Build", "Review", "Done"]
@@ -111,6 +114,7 @@ def move(owner: str, project: str, ref: str, to: str, gh: Gh = facts.run_gh) -> 
     reasons = gate(item, to)
     if reasons:
         state.add_log(key, f"refused {current} → {to}: {'; '.join(reasons)}")
+        gates.record_refusal(key, "move", reasons)
         return {"outcome": "refused", "from": current, "to": to, "reasons": reasons}
 
     field_id, opt = option_id(owner, project, gh, to)
@@ -119,6 +123,7 @@ def move(owner: str, project: str, ref: str, to: str, gh: Gh = facts.run_gh) -> 
         "--field-id", field_id, "--single-select-option-id", opt, "--format", "json"])
     state.update_item(key, repo=repo, number=number, stage=to)
     state.add_log(key, f"moved {current} → {to}")
+    gates.clear_refusal(key)
     return {"outcome": "moved", "from": current, "to": to, "reasons": []}
 
 
