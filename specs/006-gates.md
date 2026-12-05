@@ -1,10 +1,10 @@
 # 006: Gates: brief.py lists Tim's gates; only those reach him
 
-**Status:** draft
+**Status:** approved (Tim, 2026-12-05, in the spec session: "approved, medium and medium, lean yes on both")
 **Progress:** 0 of 5 phases done
-**Risk** (set by a person, not the agent). Proposed, for Tim to set when he approves:
-- How bad if it's wrong? **medium** (proposed). Nothing here merges or writes to GitHub, and a missed `merge` gate only delays a merge. But a wrongly closed `spec-approval` gate lets lead start a build Tim never approved, and a dropped `refusal` or `machine` gate stalls an item silently.
-- How likely are the evals to miss a mistake? **medium** (proposed). Working out gates is pure code over facts and item files, covered by unit tests with controls. Whether lead puts only gates to Tim, phrased the agreed way, and whether step sessions record answers honestly, is only checked by real use (E10).
+**Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
+- How bad if it's wrong? **medium**. Nothing here merges or writes to GitHub, and a missed `merge` gate only delays a merge. But a wrongly closed `spec-approval` gate lets lead start a build Tim never approved, and a dropped `refusal` or `machine` gate stalls an item silently.
+- How likely are the evals to miss a mistake? **medium**. Working out gates is pure code over facts and item files, covered by unit tests with controls. Whether lead puts only gates to Tim, phrased the agreed way, and whether step sessions record answers honestly, is only checked by real use (E10).
 
 Covers timgriffin-dev/harness#20. Closes the loop spec 004 left open ("Handing over to #20").
 
@@ -156,6 +156,8 @@ Guards already passing, not counted: E5's `test_budget_one_item` (today's call l
 | Gate `detail` text | Fixed wording plus facts; question text and refusal reasons are the only quoted text | Keeps the JSON small and predictable for agents; Tim's words stay in the item log |
 
 ## Open questions
+
+Tim answered on 2026-12-05: a spec approval given in a step session closes the gate, and lead quotes his words once under What changed (the first question below). The other two are non-blocking and the build takes their lean.
 
 | Question | Blocking? | Lean | Confidence | Impact if wrong |
 |----------|-----------|------|------------|-----------------|
