@@ -1,10 +1,10 @@
 # 005: The spec, build and review step skills
 
-**Status:** draft
-**Progress:** 0 of 4 phases done
-**Risk** (set by a person, not the agent). Proposed, for Tim to set:
-- How bad if it's wrong? **medium** (proposed). Every step session runs through these skills, so a wrong rule repeats on every item; but nothing here can merge, and `report.py` still checks every claim against GitHub.
-- How likely are the evals to miss a mistake? **high** (proposed). The unit tests prove the rules are written down and the report format is checked, not that a session follows them. Only real runs (E12, E13) show that.
+**Status:** approved (Tim, 2026-12-05)
+**Progress:** 1 of 4 phases done
+**Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
+- How bad if it's wrong? **medium**. Every step session runs through these skills, so a wrong rule repeats on every item; but nothing here can merge, and `report.py` still checks every claim against GitHub.
+- How likely are the evals to miss a mistake? **high**. The unit tests prove the rules are written down and the report format is checked, not that a session follows them. Only real runs (E12, E13) show that.
 
 Covers timgriffin-dev/harness#5 (spec step), #6 (build step, including the closed gauntlet loop #8) and #7 (review step). Leaves #20 (gates) and #24 (cross-repo items) to their own specs.
 
