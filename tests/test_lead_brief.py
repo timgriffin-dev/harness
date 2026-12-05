@@ -2,6 +2,9 @@
 
 Spec 001, eval E10: brief reports what changed since the last saved brief and
 what needs attention, from fresh GitHub facts, and never saves unless asked.
+
+Spec 004, eval E5 (LeadStateTest): brief reads norms, then an unread handoff,
+then the facts; lists project files; marks the handoff read only on --save.
 """
 
 import contextlib
@@ -98,7 +101,7 @@ class AttentionTest(unittest.TestCase):
                                         item(3, "Done", state="CLOSED", pr=pr(state="MERGED"))), [])
 
 
-class CliTest(unittest.TestCase):
+class CliTestCase(unittest.TestCase):
     def setUp(self):
         self.home = Path(tempfile.mkdtemp(prefix="harness-home-"))
         patcher = mock.patch.dict(os.environ, {"HARNESS_HOME": str(self.home)})
@@ -122,6 +125,8 @@ class CliTest(unittest.TestCase):
             code = brief.main(list(argv), gh=self.gh)
         return code, out.getvalue(), err.getvalue()
 
+
+class CliTest(CliTestCase):
     def test_save_then_change_then_brief(self):
         self.assertEqual(self.run_cli("--save")[0], 0)
         self.stage = "Build"
@@ -148,6 +153,88 @@ class CliTest(unittest.TestCase):
 
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(brief.main([], gh=empty), 2)
+
+
+HANDOFF = "# Handoff\n\n## Open gates\n- o/r#1 merge: PR #7 green\n"
+NORMS = "# Norms\n\n- Only gates reach Tim.\n"
+
+
+class LeadStateTest(CliTestCase):
+    """E5: norms, then an unread handoff, then facts; read marked only on --save."""
+
+    def setUp(self):
+        super().setUp()
+        (self.home / "config.json").write_text(json.dumps(
+            {"owner": "o", "project": "1", "repos": {"o/r": "~/code/r", "o/s": "~/code/s"}}))
+        (self.home / "norms.md").write_text(NORMS)
+        (self.home / "handoff.md").write_text(HANDOFF)
+        (self.home / "log.md").write_text("# lead log\n\n- 2026-12-05T09:00:00+00:00 handoff written\n")
+
+    def log_texts(self):
+        return [line.split(" ", 2)[2] for line in (self.home / "log.md").read_text().splitlines()
+                if line.startswith("- ")]
+
+    def brief(self, *argv):
+        code, out, _ = self.run_cli(*argv)
+        self.assertEqual(code, 0)
+        return json.loads(out)
+
+    def test_norms_then_handoff_then_facts(self):
+        result = self.brief()
+        keys = list(result)
+        self.assertLess(keys.index("norms"), keys.index("handoff"))
+        self.assertLess(keys.index("handoff"), keys.index("facts"))
+        self.assertEqual(result["norms"], NORMS)
+        self.assertEqual(result["handoff"], {"written_at": "2026-12-05T09:00:00+00:00", "text": HANDOFF})
+
+    def test_control_facts_still_come_through(self):
+        self.run_cli("--save")
+        self.stage = "Build"
+        result = self.brief()
+        self.assertEqual(result["changes"], ["o/r#1 moved Spec → Build"])
+        self.assertEqual(result["facts"]["items"][0]["stage"], "Build")
+
+    def test_plain_runs_leave_the_handoff_unread(self):
+        self.brief()
+        self.assertIsNotNone(self.brief()["handoff"])
+        self.assertEqual(self.log_texts(), ["handoff written"])
+
+    def test_save_marks_it_read_once_and_it_is_not_shown_again(self):
+        self.assertIsNotNone(self.brief("--save")["handoff"])
+        self.assertEqual(self.log_texts(), ["handoff written", "handoff read"])
+        self.assertIsNone(self.brief("--save")["handoff"])
+        self.assertEqual(self.log_texts(), ["handoff written", "handoff read"])
+
+    def test_failed_run_marks_nothing(self):
+        def empty(args):
+            return {"items": [], "totalCount": 0}
+
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(brief.main(["--save"], gh=empty), 2)
+        self.assertEqual(self.log_texts(), ["handoff written"])
+
+    def test_missing_norms_is_a_note_not_an_error(self):
+        (self.home / "norms.md").unlink()
+        result = self.brief()
+        self.assertIsNone(result["norms"])
+        self.assertTrue(any("norms.md" in note for note in result["notes"]))
+
+    def test_control_present_norms_raise_no_note(self):
+        self.assertFalse(any("norms.md" in note for note in self.brief()["notes"]))
+
+    def test_norms_are_never_written(self):
+        path = self.home / "norms.md"
+        before = (path.read_bytes(), path.stat().st_mtime_ns)
+        self.brief()
+        self.brief("--save")
+        self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+
+    def test_projects_lists_configured_repos_with_a_file_without_their_text(self):
+        (self.home / "projects").mkdir()
+        (self.home / "projects" / "o--r.md").write_text("# o/r\n\n## Goal\n- secret plans\n")
+        result = self.brief()
+        self.assertEqual(result["projects"], ["o/r"])
+        self.assertNotIn("secret plans", json.dumps(result))
 
 
 if __name__ == "__main__":
