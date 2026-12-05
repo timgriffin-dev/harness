@@ -14,6 +14,31 @@ Spec-driven tools tell an AI agent *what* to build. This harness also asks *did 
 - **Evals:** test cases, graders, and results that show whether the output is actually good.
 - **Setup:** reusable instructions, skills, and hooks for AI coding agents (Claude Code first, other models welcome).
 
+## Install
+
+harness is a Claude Code plugin, and its repo is its own marketplace. In the repo that wants it:
+
+```bash
+claude plugin marketplace add timgriffin-dev/harness
+claude plugin install harness@harness --scope project
+```
+
+`--scope project` records the plugin in the repo's `.claude/settings.json`; commit that file so a fresh clone is offered harness too. Use `--scope user` instead to have it in every project. Inside Claude Code, `/plugin install harness --marketplace timgriffin-dev/harness` does both steps at once.
+
+You get:
+
+- `/harness:evals [--only E1 E2] [--baseline]`: runs the current project's `evals/evals.toml` with harness's runner.
+- `/harness:lead`: the lead skill (it also starts on "brief", "go #N" and "wrap").
+
+**Updating.** The plugin has no version number: every commit on `main` is a new version. Turn on auto-update for the `harness` marketplace in `/plugin` (Marketplaces tab) to get each merge automatically, or update by hand:
+
+```bash
+claude plugin marketplace update harness
+claude plugin update harness@harness --scope project
+```
+
+State (`~/.harness/`: config, item files, retros) lives outside the plugin, so updates never touch it. The git secret-scan hook is not part of the plugin; each repo keeps its own `.githooks/pre-commit`. CI has no Claude Code, so a repo's CI runs harness's runner from a checkout of harness instead.
+
 ## Specs
 
 Every piece of work starts with a spec: copy [`specs/TEMPLATE.md`](specs/TEMPLATE.md) to `specs/NNN-name.md` in the project.

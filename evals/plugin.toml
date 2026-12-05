@@ -1,27 +1,9 @@
-# Evals for specs/002-plugin.md. Run from the harness root:
+# Evals for specs/002-plugin.md that need the `claude` CLI (no login, no model
+# calls). CI doesn't have it, so these run locally before a PR. Run from the
+# harness root:
 #   python3 evals/run_evals.py --file evals/plugin.toml
 #
-# E2-E4 need only Python; the last phase moves them into evals/evals.toml so CI
-# runs them on every pull request. E5-E7 need the `claude` CLI (no login, no
-# model calls), which CI doesn't have, so they stay here and run locally.
-
-[[eval]]
-id = "E2"
-checks = "harness is a plugin named harness, listed by its own marketplace with source ./, no version field (controls: bad manifests are caught)"
-run = "python3 -m unittest discover -s tests/plugin -p test_plugin_manifest.py"
-timeout = 60
-
-[[eval]]
-id = "E3"
-checks = "No shipped file names a fixed clone path; every ${CLAUDE_PLUGIN_ROOT} path exists; the lead skill uses one (controls: a planted path and a made-up ref are caught)"
-run = "python3 -m unittest discover -s tests/plugin -p test_plugin_paths.py"
-timeout = 60
-
-[[eval]]
-id = "E4"
-checks = "/harness:evals, run from a cached copy of the plugin, runs a second repo's evals and passes arguments through (control: a failing eval fails)"
-run = "python3 -m unittest discover -s tests/plugin -p test_plugin_evals_skill.py"
-timeout = 120
+# E2-E4 (Python only) moved to evals/evals.toml in phase 3, so CI runs them.
 
 [[eval]]
 id = "E5"

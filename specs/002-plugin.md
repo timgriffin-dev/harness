@@ -1,8 +1,8 @@
 # 002: harness as a Claude Code plugin
 
-**Status:** draft
-**Progress:** 0 of 5 phases built
-**Risk** (set by a person, not the agent; proposed below, Tim to confirm):
+**Status:** approved (Tim, 2026-12-05)
+**Progress:** 3 of 5 phases built (phases 4 and 5 follow the merge of phase 3)
+**Risk** (set by a person, not the agent; Tim confirmed these on 2026-12-05):
 - How bad if it's wrong? medium (every repo that uses harness, and lead itself, would load skills and scripts from the plugin; a bad release reaches all of them on update)
 - How likely are the evals to miss a mistake? low to medium (install and update are checked end to end with the real `claude` CLI; whether Claude picks the skills up in a real session is only checked by real use)
 
@@ -50,7 +50,7 @@ Other repos install harness once, as a Claude Code plugin, instead of copying fi
 | E8 | Real use, portfolio-site: installed from GitHub at project scope with `.claude/settings.json` committed; in a fresh session there, `/harness:evals --only E24` runs E24 through the plugin and it passes; nothing in the repo points at a harness clone any more | Graded by Tim, from that session and the portfolio-site PR | Tim says yes | yes: not installed |
 | E9 | Real use, lead: the `~/.claude/skills/lead` symlink is gone, harness is installed at user scope, and a fresh lead chat's `brief` runs `brief.py` from the plugin's install folder | Graded by Tim, from that chat | Tim says yes | yes: lead runs from the symlinked clone |
 
-E2 to E7 live in [`evals/plugin.toml`](../evals/plugin.toml): `python3 evals/run_evals.py --file evals/plugin.toml`. Their tests are in `tests/plugin/`, which E1's discovery doesn't reach, so harness's CI stays green while they fail. Phase 3 moves E2 to E4 into `evals/evals.toml` so CI runs them on every pull request. E5 to E7 need the `claude` CLI, which CI doesn't have, so they run locally before a PR.
+E2 to E4 live in [`evals/evals.toml`](../evals/evals.toml), so CI runs them on every pull request (phase 3 moved them there). E5 to E7 need the `claude` CLI, which CI doesn't have, so they stay in [`evals/plugin.toml`](../evals/plugin.toml) and run locally before a PR: `python3 evals/run_evals.py --file evals/plugin.toml`. The tests are in `tests/plugin/`, which E1's discovery doesn't reach.
 
 Every eval failing first was checked on 2026-12-04: `python3 evals/run_evals.py --file evals/plugin.toml --baseline` reports E2 to E7 all failing. To check the evals can pass, a throwaway prototype (manifests, an `evals` skill, one changed line in the lead skill), built in a scratch folder and not committed, passed all six.
 

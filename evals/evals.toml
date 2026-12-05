@@ -5,3 +5,24 @@ id = "runner-tests"
 checks = "Eval runner unit tests pass"
 run = "python3 -m unittest discover -s tests"
 timeout = 60
+
+# Spec 002 (harness as a Claude Code plugin). E5-E7 need the claude CLI and
+# live in evals/plugin.toml.
+
+[[eval]]
+id = "E2"
+checks = "harness is a plugin named harness, listed by its own marketplace with source ./, no version field (controls: bad manifests are caught)"
+run = "python3 -m unittest discover -s tests/plugin -p test_plugin_manifest.py"
+timeout = 60
+
+[[eval]]
+id = "E3"
+checks = "No shipped file names a fixed clone path; every ${CLAUDE_PLUGIN_ROOT} path exists; the lead skill uses one (controls: a planted path and a made-up ref are caught)"
+run = "python3 -m unittest discover -s tests/plugin -p test_plugin_paths.py"
+timeout = 60
+
+[[eval]]
+id = "E4"
+checks = "/harness:evals, run from a cached copy of the plugin, runs a second repo's evals and passes arguments through (control: a failing eval fails)"
+run = "python3 -m unittest discover -s tests/plugin -p test_plugin_evals_skill.py"
+timeout = 120

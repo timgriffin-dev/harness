@@ -1,0 +1,15 @@
+{
+  "name": "harness",
+  "description": "harness's own marketplace: one plugin, harness, updated on every merge to main.",
+  "owner": {
+    "name": "Tim Griffin",
+    "url": "https://github.com/timgriffin-dev"
+  },
+  "plugins": [
+    {
+      "name": "harness",
+      "source": "./",
+      "description": "Specs, agent loops and evals for building software with AI: the lead skill and an evals skill."
+    }
+  ]
+}
