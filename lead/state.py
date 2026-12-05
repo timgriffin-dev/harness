@@ -57,6 +57,20 @@ def home() -> Path:
     return Path(os.environ.get("HARNESS_HOME") or Path.home() / ".harness")
 
 
+def load_config() -> dict:
+    """lead's settings from `$HARNESS_HOME/config.json`; needs owner and project."""
+    path = home() / "config.json"
+    try:
+        config = json.loads(path.read_text())
+    except FileNotFoundError as exc:
+        raise StateError(f"no config at {path}; create it with owner and project") from exc
+    except json.JSONDecodeError as exc:
+        raise StateError(f"config at {path} isn't valid JSON") from exc
+    if not isinstance(config, dict) or not config.get("owner") or not config.get("project"):
+        raise StateError(f"config at {path} needs owner and project")
+    return config
+
+
 def items_dir() -> Path:
     return home() / "items"
 

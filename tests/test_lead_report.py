@@ -2,6 +2,9 @@
 
 Spec 001, eval E4: the report checker accepts a true report and rejects one whose
 PR doesn't exist or whose CI is red.
+
+Spec 003, eval E5 (SpecStepTest): a done spec is one whose evals all fail first;
+a done build still means no failing evals.
 """
 
 import contextlib
@@ -171,7 +174,8 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(verdict["verdict"], "reject")
 
     def test_spec_step_needs_its_branch_to_exist(self):
-        spec_report = with_changes(step="spec", pr=None, branch="spec-branch")
+        # A done spec shows its evals failing first (spec 003, #18).
+        spec_report = with_changes(step="spec", pr=None, branch="spec-branch", evals={"passed": 0, "failed": 5})
         self.assertEqual(self.check(spec_report, gh=fake_gh(branches=("spec-branch",)))["verdict"], "accept")
         self.assertEqual(self.check(spec_report, gh=fake_gh(branches=()))["verdict"], "reject")
 
@@ -187,6 +191,53 @@ class CheckTest(unittest.TestCase):
         bad = with_changes(evals={"passed": 0, "failed": 2})
         verdict = self.check(bad, gh=fake_gh(prs={("o/r", 7): pr_json(checks=red(), branch="other")}))
         self.assertGreaterEqual(len(verdict["reasons"]), 3)
+
+
+class SpecStepTest(unittest.TestCase):
+    """Spec 003, E5: a done spec shows every eval failing first, on a pushed branch."""
+
+    def spec(self, passed, failed, branch="spec-branch"):
+        return with_changes(step="spec", pr=None, branch=branch, evals={"passed": passed, "failed": failed})
+
+    def check(self, rep, branches=("spec-branch",)):
+        return report.check_report(rep, gh=fake_gh(branches=branches))
+
+    def test_every_eval_failing_on_a_pushed_branch_is_accepted(self):
+        # The report for timgriffin-dev/harness#2 that was rejected: 6 evals, all failing first.
+        verdict = self.check(self.spec(passed=0, failed=6))
+        self.assertEqual(verdict["verdict"], "accept", verdict["reasons"])
+        self.assertEqual(verdict["reasons"], [])
+
+    def test_a_passing_eval_is_rejected_and_says_why(self):
+        for passed, failed in ((1, 5), (5, 0)):
+            with self.subTest(passed=passed, failed=failed):
+                verdict = self.check(self.spec(passed, failed))
+                self.assertEqual(verdict["verdict"], "reject")
+                self.assertTrue(any("pass" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_no_evals_at_all_is_rejected(self):
+        verdict = self.check(self.spec(passed=0, failed=0))
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("eval" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_failing_first_on_an_unpushed_branch_is_still_rejected(self):
+        verdict = self.check(self.spec(passed=0, failed=6), branches=())
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("spec-branch" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_failing_first_without_a_branch_is_still_rejected(self):
+        self.assertEqual(self.check(self.spec(passed=0, failed=6, branch=None))["verdict"], "reject")
+
+    def test_control_the_same_counts_on_a_done_build_are_rejected(self):
+        # The build rule stays: done means no failing evals.
+        verdict = report.check_report(with_changes(evals={"passed": 0, "failed": 6}), gh=fake_gh())
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("failing" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_blocked_spec_with_passing_evals_is_not_judged_on_counts(self):
+        blocked = with_changes(step="spec", result="blocked", pr=None, branch=None,
+                               evals={"passed": 3, "failed": 0}, questions=["Which board?"])
+        self.assertEqual(report.check_report(blocked, gh=fake_gh())["verdict"], "accept")
 
 
 class CliTest(unittest.TestCase):
