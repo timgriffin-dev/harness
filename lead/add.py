@@ -15,12 +15,24 @@ This is the only way lead adds an issue to the board.
   repo, issue, board, Idea option. A refusal or an error never touches the
   board, and a refusal never creates an item file.
 - An add is recorded in the item's file (see state.py) under the repo name as
-  GitHub spells it.
+  GitHub spelled it.
+
+Filing a follow-up (`--new`, spec 005): lead files a step report's
+`followups` this way, and only this way.
+
+- A blank title or why is an error (exit 2); nothing is filed.
+- The repo must be in config, as above; otherwise it's refused before any write.
+- An open issue whose title matches (trimmed, spaces collapsed, case ignored)
+  is used instead of filing a second one ("created": false).
+- Otherwise `gh issue create` files it, with the why in its body, and the new
+  issue is added as above ("created": true).
 
 Usage:
     add.py owner/repo#12
+    add.py --new owner/repo --title "..." --why "..."
 
-Prints {"outcome": "added" | "unchanged" | "refused", "stage": ..., "reasons": [...]}.
+Prints {"outcome": "added" | "unchanged" | "refused", "stage": ..., "reasons": [...]},
+and with --new also "issue": "owner/repo#N" (or null) and "created": true | false.
 Exit codes: 0 added or already there, 1 refused, 2 error.
 
 Standard library only.
@@ -42,10 +54,18 @@ import state  # noqa: E402
 
 STAGE = "Idea"
 ITEM = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
+REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
 ISSUE_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/issues/(\d+)$")
 PULL_URL = re.compile(r"^https://github\.com/[\w.-]+/[\w.-]+/pull/\d+$")
 
 Gh = Callable[[list[str]], Any]
+
+
+def gh_cli(args: list[str]) -> Any:
+    """The real `gh`: JSON for everything except `issue create`, which prints a URL."""
+    if args[:2] == ["issue", "create"]:
+        return facts.run_gh_text(args)
+    return facts.run_gh(args)
 
 
 class AddError(Exception):
@@ -78,7 +98,50 @@ def find_on_board(items: list[dict], repo: str, number: int) -> dict | None:
     return None
 
 
-def add(ref: str, gh: Gh = facts.run_gh) -> dict:
+def same_title(a: str, b: str) -> bool:
+    return " ".join(a.split()).lower() == " ".join(b.split()).lower()
+
+
+def check_repo(repo: str, config: dict) -> list[str]:
+    """Reasons to refuse a repo that isn't in config (empty when it is)."""
+    repos = config.get("repos")
+    if not isinstance(repos, dict):
+        raise AddError("config needs repos: {\"owner/name\": \"~/code/name\"}")
+    if repo.lower() not in {str(r).lower() for r in repos}:
+        return [f"{repo} isn't one of the repos in config ({', '.join(sorted(repos)) or 'none'})"]
+    return []
+
+
+def file_new(repo: str, title: str, why: str, gh: Gh = gh_cli) -> dict:
+    """File a follow-up as an issue (unless an open one has the same title), then add it."""
+    if not REPO.match(repo or ""):
+        raise AddError(f"repo must look like owner/repo, got {repo!r}")
+    if not (title or "").strip() or not (why or "").strip():
+        raise AddError("a follow-up needs a non-blank --title and --why")
+    title, why = " ".join(title.split()), why.strip()
+    reasons = check_repo(repo, state.load_config())
+    if reasons:
+        return {**refused(reasons), "issue": None, "created": False}
+
+    open_issues = gh(["issue", "list", "-R", repo, "--state", "open", "--json", "number,title,url",
+                      "--limit", str(facts.ITEM_LIMIT)])
+    if not isinstance(open_issues, list):
+        raise AddError(f"the open issues of {repo} could not be read")
+    match = next((i for i in open_issues if same_title(str(i.get("title") or ""), title)), None)
+    if match is not None:
+        number, created = int(match["number"]), False
+    else:
+        body = f"{why}\n\nFiled by lead from a step session's follow-ups."
+        url = str(gh(["issue", "create", "-R", repo, "--title", title, "--body", body]) or "").strip()
+        found = ISSUE_URL.match(url.splitlines()[-1] if url else "")
+        if not found:
+            raise AddError(f"gh issue create returned an unexpected URL {url!r}; check {repo} before filing again")
+        repo, number, created = found.group(1), int(found.group(2)), True
+    result = add(f"{repo}#{number}", gh=gh)
+    return {**result, "issue": f"{repo}#{number}", "created": created}
+
+
+def add(ref: str, gh: Gh = gh_cli) -> dict:
     found = ITEM.match(ref or "")
     if not found:
         raise AddError(f"item must look like owner/repo#12, got {ref!r}")
@@ -86,11 +149,9 @@ def add(ref: str, gh: Gh = facts.run_gh) -> dict:
 
     config = state.load_config()
     owner, project = str(config["owner"]), str(config["project"])
-    repos = config.get("repos")
-    if not isinstance(repos, dict):
-        raise AddError("config needs repos: {\"owner/name\": \"~/code/name\"}")
-    if repo.lower() not in {str(r).lower() for r in repos}:
-        return refused([f"{repo} isn't one of the repos in config ({', '.join(sorted(repos)) or 'none'})"])
+    reasons = check_repo(repo, config)
+    if reasons:
+        return refused(reasons)
 
     issue = gh(["issue", "view", str(number), "-R", repo, "--json", "number,title,state,url"])
     if not isinstance(issue, dict) or issue.get("number") != number:
@@ -138,12 +199,22 @@ def add(ref: str, gh: Gh = facts.run_gh) -> dict:
 EXIT = {"added": 0, "unchanged": 0, "refused": 1}
 
 
-def main(argv: list[str] | None = None, gh: Gh = facts.run_gh) -> int:
+def main(argv: list[str] | None = None, gh: Gh = gh_cli) -> int:
     parser = argparse.ArgumentParser(description="Put an open issue on the board in Idea")
-    parser.add_argument("item", help="owner/repo#12")
+    parser.add_argument("item", nargs="?", help="owner/repo#12")
+    parser.add_argument("--new", metavar="OWNER/REPO", help="file a follow-up issue in this repo, then add it")
+    parser.add_argument("--title", help="with --new: the issue's title")
+    parser.add_argument("--why", help="with --new: one line on why, for the issue's body")
     args = parser.parse_args(argv)
+    if (args.item is None) == (args.new is None):
+        parser.error("give either owner/repo#12 or --new owner/repo --title ... --why ...")
+    if args.new is None and (args.title is not None or args.why is not None):
+        parser.error("--title and --why go with --new")
     try:
-        result = add(args.item, gh=gh)
+        if args.new is not None:
+            result = file_new(args.new, args.title or "", args.why or "", gh=gh)
+        else:
+            result = add(args.item, gh=gh)
     except (AddError, facts.FactsError, state.StateError) as exc:
         print(f"add: {exc}", file=sys.stderr)
         return 2

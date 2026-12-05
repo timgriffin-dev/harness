@@ -27,6 +27,9 @@ Usage:
                        an unread handoff shown in this run is then marked read, unless this
                        session wrote it (same $CLAUDE_CODE_SESSION_ID, see handoff.py)
 
+Either way, when the unread handoff was written by this session, the notes say
+"handoff left unread: this session wrote it; ...". A plain run never marks it read.
+
 This script never writes `norms.md` or `projects/`.
 
 Exit codes: 0 on success, 2 when settings or facts can't be read.
@@ -155,6 +158,13 @@ def main(argv: list[str] | None = None, gh: Gh = facts.run_gh) -> int:
                 note = mark_handoff_read(handoff.current_session())
                 if note:
                     result["notes"].append(note)
+        elif result["handoff"] is not None:
+            # A plain run marks nothing, but still says when this session wrote the
+            # handoff, so the lead skill can skip Picking up.
+            session = handoff.current_session()
+            allowed, note = handoff.readable_by(session)
+            if not allowed and session is not None and note:
+                result["notes"].append(note)
     except (facts.FactsError, state.StateError, handoff.HandoffError, json.JSONDecodeError,
             OSError, UnicodeDecodeError) as exc:
         print(f"brief: {exc}", file=sys.stderr)

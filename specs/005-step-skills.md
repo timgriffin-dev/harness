@@ -1,7 +1,7 @@
 # 005: The spec, build and review step skills
 
 **Status:** approved (Tim, 2026-12-05)
-**Progress:** 1 of 4 phases done
+**Progress:** 2 of 4 phases done
 **Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
 - How bad if it's wrong? **medium**. Every step session runs through these skills, so a wrong rule repeats on every item; but nothing here can merge, and `report.py` still checks every claim against GitHub.
 - How likely are the evals to miss a mistake? **high**. The unit tests prove the rules are written down and the report format is checked, not that a session follows them. Only real runs (E12, E13) show that.
