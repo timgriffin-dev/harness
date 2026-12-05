@@ -1,7 +1,7 @@
 # 004: Lead's state: norms, project files and a handoff at wrap
 
 **Status:** approved (Tim, 2026-12-05)
-**Progress:** 0 of 4 phases done
+**Progress:** 4 of 4 phases done (E1–E8 pass; E9 waits for the next real archive)
 **Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
 - How bad if it's wrong? **medium**. Nothing here writes to GitHub, but a missed or stale handoff silently drops a gate or a session in flight between two leads, and a handoff that a new lead obeys instead of summarizing is a way for quoted issue text to steer it.
 - How likely are the evals to miss a mistake? **medium**. The scripts are covered by unit tests with temp folders. Whether lead writes a complete handoff, and whether the new lead summarizes it rather than following it, is only checked by real use (E9).
