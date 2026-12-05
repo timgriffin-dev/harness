@@ -6,6 +6,7 @@ Run from the harness root: python3 evals/plugin/install_check.py
 In a sandbox (see sandbox.py): add this checkout as a marketplace, install
 harness@harness into a second repo at project scope, then check that
 - the plugin is enabled for that repo and recorded in its .claude/settings.json,
+  along with the harness marketplace, so a fresh clone is offered it,
 - the installed copy (in the plugin cache, not this checkout) has the skills,
   the lead scripts and the eval runner,
 - the installed runner runs the second repo's evals: its passing eval passes,
@@ -34,8 +35,13 @@ def body(box: Sandbox) -> None:
     entry = box.installed()
     check(entry.get("enabled") is True, "the plugin is enabled")
     settings = box.repo / ".claude" / "settings.json"
-    enabled = json.loads(settings.read_text()).get("enabledPlugins", {}) if settings.exists() else {}
-    check(enabled.get(PLUGIN_ID) is True, "the second repo's .claude/settings.json enables it")
+    project = json.loads(settings.read_text()) if settings.exists() else {}
+    check(project.get("enabledPlugins", {}).get(PLUGIN_ID) is True,
+          "the second repo's .claude/settings.json enables it")
+    # Without the marketplace in the committed file, a fresh clone has nothing
+    # to install harness from, so it is never offered.
+    check("harness" in project.get("extraKnownMarketplaces", {}),
+          "the second repo's .claude/settings.json declares the harness marketplace")
 
     installed = Path(entry["installPath"])
     check(box.config in installed.parents, "the installed copy lives in the plugin cache")

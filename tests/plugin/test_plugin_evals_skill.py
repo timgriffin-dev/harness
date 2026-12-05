@@ -15,11 +15,14 @@ from __future__ import annotations
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "evals" / "plugin"))
+from sandbox import copy_tracked  # noqa: E402
 SKILL = ROOT / "skills" / "evals" / "SKILL.md"
 
 BASH_BLOCK = re.compile(r"```(?:bash|sh)\n(.*?)```", re.S)
@@ -46,6 +49,23 @@ def command_from(skill_text: str) -> str:
     return blocks[0].strip()
 
 
+class CopyTrackedTest(unittest.TestCase):
+    """Control: the plugin copy holds what git tracks and nothing else."""
+
+    def test_untracked_files_stay_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dest = Path(tmp) / "src", Path(tmp) / "dest"
+            (src / "sub").mkdir(parents=True)
+            (src / "sub" / "tracked.txt").write_text("t")
+            (src / "untracked.txt").write_text("u")
+            git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+            subprocess.run([*git, "init", "-q"], cwd=src, check=True)
+            subprocess.run([*git, "add", "sub/tracked.txt"], cwd=src, check=True)
+            copy_tracked(src, dest)
+            self.assertTrue((dest / "sub" / "tracked.txt").is_file())
+            self.assertFalse((dest / "untracked.txt").exists())
+
+
 class EvalsSkillTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -55,7 +75,7 @@ class EvalsSkillTest(unittest.TestCase):
         cls.tmp = Path(tempfile.mkdtemp(prefix="harness-e4-"))
         # The plugin as the cache holds it: a copy, under a version folder.
         cls.plugin = cls.tmp / "cache" / "harness" / "harness" / "0123abcd4567"
-        shutil.copytree(ROOT, cls.plugin, ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        copy_tracked(ROOT, cls.plugin)
         cls.repo = cls.tmp / "second-repo"
         (cls.repo / "evals").mkdir(parents=True)
         (cls.repo / "evals" / "evals.toml").write_text(SECOND_REPO_EVALS)

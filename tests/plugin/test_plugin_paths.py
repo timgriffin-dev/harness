@@ -5,7 +5,8 @@ Run: python3 -m unittest discover -s tests/plugin -p 'test_plugin_paths.py'
 An installed plugin lives in a versioned cache folder, not in ~/code/harness.
 So every file Claude reads or runs from the plugin (skills, commands, agents,
 hooks, the lead scripts and the eval runner):
-- names no fixed clone path (`~/code/harness`, `/home/<user>/...`), and
+- names no fixed clone path (`~/code/harness`, `$HOME/code/harness`,
+  `/home/<user>/...`, `/Users/<user>/...`), and
 - reaches its own files only through `${CLAUDE_PLUGIN_ROOT}/...`, and every
   such path exists in this repo.
 The lead skill must actually use `${CLAUDE_PLUGIN_ROOT}/lead/`, so the
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SHIPPED_DIRS = ["skills", "commands", "agents", "hooks", "lead", "evals"]
 TEXT_SUFFIXES = {".md", ".py", ".json", ".toml", ".sh", ""}
 
-FIXED_PATH = re.compile(r"~/code/harness|/home/[A-Za-z0-9_.-]+/")
+FIXED_PATH = re.compile(r"(?:~|\$HOME|\$\{HOME\})/code/harness|/(?:home|Users)/[A-Za-z0-9_.-]+/")
 ROOT_REF = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([A-Za-z0-9_./-]+)")
 
 
@@ -57,6 +58,9 @@ class CheckerTest(unittest.TestCase):
     def test_finds_a_fixed_path(self):
         self.assertTrue(fixed_paths("Scripts live in `~/code/harness/lead/`."))
         self.assertTrue(fixed_paths("python3 /home/someone/code/x.py"))
+        self.assertTrue(fixed_paths('python3 "$HOME/code/harness/lead/brief.py"'))
+        self.assertTrue(fixed_paths("cd ${HOME}/code/harness"))
+        self.assertTrue(fixed_paths("open /Users/someone/code/harness"))
         self.assertFalse(fixed_paths('python3 "${CLAUDE_PLUGIN_ROOT}/lead/brief.py"'))
 
     def test_finds_plugin_root_refs_and_flags_missing_ones(self):

@@ -2,7 +2,7 @@
 name: evals
 description: Runs the current project's evals (evals/evals.toml) with harness's eval runner and reports which pass. Use when the user asks to run the evals, check a spec's "done when" table, or confirm evals fail before work starts (--baseline). Arguments pass straight to the runner, e.g. --only E1 E2, --baseline, --file evals/other.toml.
 argument-hint: "[--only E1 E2] [--baseline] [--file PATH]"
-allowed-tools: Bash(python3 *)
+allowed-tools: Bash(python3 "${CLAUDE_PLUGIN_ROOT}/evals/run_evals.py" *)
 ---
 
 # evals

@@ -19,11 +19,11 @@ Spec-driven tools tell an AI agent *what* to build. This harness also asks *did 
 harness is a Claude Code plugin, and its repo is its own marketplace. In the repo that wants it:
 
 ```bash
-claude plugin marketplace add timgriffin-dev/harness
+claude plugin marketplace add timgriffin-dev/harness --scope project
 claude plugin install harness@harness --scope project
 ```
 
-`--scope project` records the plugin in the repo's `.claude/settings.json`; commit that file so a fresh clone is offered harness too. Use `--scope user` instead to have it in every project. Inside Claude Code, `/plugin install harness --marketplace timgriffin-dev/harness` does both steps at once.
+Both commands need `--scope project`: the first records the harness marketplace in the repo's `.claude/settings.json` (`extraKnownMarketplaces`), the second enables the plugin there (`enabledPlugins`). Commit that file so a fresh clone is offered harness too; without the marketplace entry it has nowhere to install from. To have harness in every project instead, use `--scope user` on both.
 
 You get:
 

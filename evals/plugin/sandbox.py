@@ -39,6 +39,30 @@ timeout = 30
 GIT_ID = ["-c", "user.name=harness-eval", "-c", "user.email=harness-eval@example.invalid"]
 
 
+def copy_tracked(src: Path, dest: Path) -> None:
+    """Copy what a GitHub install would get: only the files git tracks in src.
+
+    Untracked files (a local `.claude/worktrees/`, scratch files) stay out. When
+    src is not a git checkout (the eval runner's temp copy, which it already
+    built from git's file list), everything but .git and caches is copied.
+    """
+    try:
+        out = subprocess.run(["git", "ls-files", "-z", "--cached"], cwd=src,
+                             capture_output=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        shutil.copytree(src, dest, symlinks=True,
+                        ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    for name in filter(None, out.decode().split("\0")):
+        source = src / name
+        if not source.exists() and not source.is_symlink():
+            continue  # deleted in the working tree but not yet staged
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, target, follow_symlinks=False)
+
+
 class CheckFailed(Exception):
     pass
 
@@ -76,9 +100,8 @@ class Sandbox:
             raise CheckFailed(f"git {' '.join(args)} failed")
 
     def make_marketplace(self) -> None:
-        """A git copy of this checkout, as other repos would fetch it from GitHub."""
-        shutil.copytree(HARNESS, self.marketplace,
-                        ignore=shutil.ignore_patterns(".git", "__pycache__"))
+        """A git copy of this checkout's tracked files, as other repos would fetch it from GitHub."""
+        copy_tracked(HARNESS, self.marketplace)
         self.git("init", "-q", cwd=self.marketplace)
         self.git("add", "-A", cwd=self.marketplace)
         self.git("commit", "-qm", "harness snapshot", cwd=self.marketplace)
@@ -97,7 +120,7 @@ class Sandbox:
         self.git("commit", "-qm", "second repo", cwd=self.repo)
 
     def install(self) -> None:
-        r = self.run(["claude", "plugin", "marketplace", "add", str(self.marketplace)], cwd=self.repo)
+        r = self.run(["claude", "plugin", "marketplace", "add", str(self.marketplace), "--scope", "project"], cwd=self.repo)
         check(r.returncode == 0, "harness's marketplace is added")
         r = self.run(["claude", "plugin", "install", PLUGIN_ID, "-s", "project"], cwd=self.repo)
         check(r.returncode == 0, f"{PLUGIN_ID} installs into the second repo at project scope")
