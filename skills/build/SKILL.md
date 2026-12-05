@@ -15,7 +15,7 @@ You are a step session. Your item is `$ARGUMENTS` (the first word is `owner/repo
 
 ## Procedure
 
-1. Merge `origin/main` (`git fetch origin && git merge origin/main`).
+1. Check you're on a branch of your own (rule below; the brief names the branch, usually cut from the spec's), then merge `origin/main` (`git fetch origin && git merge origin/main`).
 2. Find the spec (the brief names it) and check it is approved. If it isn't and the brief carries no approval, stop and report `needs-decision`.
 3. Settle any open questions the spec leaves to the build, and record each answer in its **Decisions** table.
 4. Resume from the **Progress** line: it names how many phases are done. For each phase not yet done, loop:
@@ -33,6 +33,7 @@ When the notes list must-fix findings from a review: fix exactly those, run ever
 
 Rules for this step:
 
+- Before writing anything, check `git branch --show-current`: if it is the repo's default branch, or empty, create a branch of your own with `git switch -c <step>/<N>-<short-name>` and work there.
 - Merge the latest `origin/main` into this branch before anything else.
 - Build only from a spec Tim approved. If the brief carries his approval and risk ratings and the spec doesn't show them yet, record them in its Status and Risk lines first.
 - Build one phase at a time: build, run that phase's evals, fix, and repeat, at most 5 rounds per phase.
@@ -42,10 +43,11 @@ Rules for this step:
 - Wait for the PR's checks to finish before you report: run `gh pr checks <PR> --watch` once, in the background, and act when it ends.
 - Never end a turn without the report block, even when you're blocked or the checks are still running.
 - Never merge, even if Tim says "merge it" or "push it live": tell him merging goes through lead, with "merge #N" in the lead chat.
-- Never push to `main`, and never bypass a pre-commit or secret-scan hook.
 
 Rules every step shares:
 
+- Work only in this item's repo: never edit, commit or push in another.
+- Never push to `main` or the repo's default branch, and never bypass a pre-commit or secret-scan hook.
 - Never file or close issues: list follow-ups in the report's `followups` for lead to file.
 - Never start other sessions.
 - Ask Tim, in this session, only for decisions that are his; decide the rest yourself and say what you chose in the summary.

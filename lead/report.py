@@ -32,6 +32,9 @@ lead never believes a report on its own word. This script checks it:
   evals that must fail first; regression guards that already pass are marked
   in the spec's table and named in the summary, not counted.
 - A "done" build, review or ship can't also say evals failed.
+- A spec or build, whatever its result, never names the repo's default branch:
+  that work belongs on a branch of its own. A default branch that can't be
+  read is a reject too.
 - A "done" review needs `findings`, and its `commit` must be the PR's head
   (at least 7 hex characters, a prefix of `headRefOid`). Must-fix findings
   don't make it a reject: lead routes them back to a build.
@@ -60,6 +63,7 @@ import facts  # noqa: E402
 STEPS = {"spec", "build", "review", "ship"}
 RESULTS = {"done", "blocked", "needs-decision"}
 NEEDS_GREEN_CI = {"build", "review", "ship"}
+OWN_BRANCH = {"spec", "build"}
 FIELDS = {"item", "step", "result", "branch", "pr", "evals", "summary", "questions"}
 OPTIONAL = {"followups", "findings"}
 FOLLOWUP_KEYS = {"repo", "title", "why"}
@@ -197,6 +201,19 @@ def check_report(rep: dict, gh: Gh = facts.run_gh) -> dict:
                                    " review the head commit")
     elif done and rep["step"] in NEEDS_GREEN_CI:
         reasons.append(f"a done {rep['step']} needs a PR")
+
+    if rep["step"] in OWN_BRANCH and rep["branch"]:
+        try:
+            default = (gh(["api", f"repos/{repo}"]) or {}).get("default_branch")
+        except facts.FactsError as exc:
+            default = None
+            reasons.append(f"{repo}'s default branch could not be read ({exc})")
+        else:
+            if not default:
+                reasons.append(f"{repo}'s default branch could not be read")
+        if default and rep["branch"] == default:
+            reasons.append(f"a {rep['step']} works on a branch of its own, but {rep['branch']!r}"
+                           f" is {repo}'s default branch")
 
     if done and rep["step"] == "review" and "findings" not in rep:
         reasons.append("a done review needs findings: must_fix, nits and the commit it reviewed")

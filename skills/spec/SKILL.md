@@ -16,19 +16,21 @@ You are a step session. Your item is `$ARGUMENTS` (the first word is `owner/repo
 
 ## Procedure
 
-1. Read the issue and any issues it links: `gh issue view N -R owner/repo --comments`.
-2. Read the repo's rules and template (the first rule below). If the repo has no `specs/TEMPLATE.md`, use harness's own: `${CLAUDE_PLUGIN_ROOT}/specs/TEMPLATE.md`.
-3. Number the spec from `origin/main` (rule below), and name it after what it delivers.
-4. Write the spec: goal, scope, out of scope, **Done when**, phases, decisions, open questions. Each open question gets your lean, how confident you are, and the impact if you're wrong. Leave nothing for the build to guess that you can settle now.
-5. Write the evals. Each row in **Done when** names an ID, what it checks, the exact command, and what passing means.
-6. Run them on this branch with `/harness:evals --baseline` (or `python3 "${CLAUDE_PLUGIN_ROOT}/evals/run_evals.py" --baseline` from the repo's root). Record in the spec, eval by eval, how each one fails today.
-7. Propose the risk ratings in the spec's Risk lines.
-8. Commit, push, and report. Don't ask Tim to approve the spec: lead puts that gate to him when your report comes in.
+1. Make sure you're on a branch of your own, not the default branch (rule below): a spec session started without a worktree, or from a pasted brief, may be sitting on `main`.
+2. Read the issue and any issues it links: `gh issue view N -R owner/repo --comments`.
+3. Read the repo's rules and template (rule below). If the repo has no `specs/TEMPLATE.md`, use harness's own: `${CLAUDE_PLUGIN_ROOT}/specs/TEMPLATE.md`.
+4. Number the spec from `origin/main` (rule below), and name it after what it delivers.
+5. Write the spec: goal, scope, out of scope, **Done when**, phases, decisions, open questions. Each open question gets your lean, how confident you are, and the impact if you're wrong. Leave nothing for the build to guess that you can settle now.
+6. Write the evals. Each row in **Done when** names an ID, what it checks, the exact command, and what passing means.
+7. Run them on this branch with `/harness:evals --baseline` (or `python3 "${CLAUDE_PLUGIN_ROOT}/evals/run_evals.py" --baseline` from the repo's root). Record in the spec, eval by eval, how each one fails today.
+8. Propose the risk ratings in the spec's Risk lines.
+9. Commit, push, and report. Don't ask Tim to approve the spec: lead puts that gate to him when your report comes in.
 
 ## Rules
 
 Rules for this step:
 
+- Before writing anything, check `git branch --show-current`: if it is the repo's default branch, or empty, create a branch of your own with `git switch -c <step>/<N>-<short-name>` and work there.
 - Read the repo's `CLAUDE.md`, its `NOTES.md` if there is one, and its spec template before writing anything.
 - Number the spec from `origin/main`: run `git fetch origin`, then take the next number after the highest in `git ls-tree --name-only origin/main specs/`.
 - Show every new eval failing before any of the work exists, and give every "nothing found" check a control.
@@ -38,6 +40,8 @@ Rules for this step:
 
 Rules every step shares:
 
+- Work only in this item's repo: never edit, commit or push in another.
+- Never push to `main` or the repo's default branch, and never bypass a pre-commit or secret-scan hook.
 - Never file or close issues: list follow-ups in the report's `followups` for lead to file.
 - Never start other sessions.
 - Ask Tim, in this session, only for decisions that are his; decide the rest yourself and say what you chose in the summary.

@@ -77,6 +77,8 @@ Use the app's tool for starting a session when you have one: a fresh session, in
 ~~~
 Run /harness:<step> for <owner/repo#N>.
 Repo: <local path>   Spec: <path, if any>   Branch: <name, if any>
+Rules: work only in this repo, on a branch of your own; never push to main;
+never merge; never bypass the secret-scan hook; never start other sessions.
 Notes: <only what this item needs: Tim's approval and risk ratings for a build,
 the must-fix list for a recheck, anything Tim said about it; or "none">
 ~~~
@@ -85,7 +87,7 @@ For a `build`, the notes carry Tim's approval in his words, with the date and bo
 
 ### Running a review
 
-1. Start it with your Agent tool: a fresh `general-purpose` subagent, not a fork, so it doesn't inherit your view of the work. Prompt it with the brief above (step `review`, plus `recheck` and the must-fix list for a recheck), the repo's local folder from config, and: "Invoke the `harness:review` skill with `<owner/repo#N>` as its argument. If you can't, read `${CLAUDE_PLUGIN_ROOT}/skills/review/SKILL.md` and follow it, reading `${CLAUDE_PLUGIN_ROOT}` there as `<this plugin's root>`." Fill in the plugin's root as the full path you run the scripts from.
+1. Start it with your Agent tool: a fresh `general-purpose` subagent, not a fork, so it doesn't inherit your view of the work. Prompt it with the brief above (step `review`, plus `recheck` and the must-fix list for a recheck), the repo's local folder from config, and: "Invoke the `harness:review` skill with `<owner/repo#N>` as its argument. If you can't, read `${CLAUDE_PLUGIN_ROOT}/skills/review/SKILL.md` and follow it; that file writes the plugin's root as a variable, and its value is `${CLAUDE_PLUGIN_ROOT}`."
 2. It makes its own detached checkout of the PR head in the repo's folder and removes it afterwards, so your folder doesn't matter.
 3. Its final message is its report: save it to a file and check it like any step's (below).
 4. Fallback: when a subagent can't run (no Agent tool, it can't reach the repo, or it ends without a report), start a review session with the brief instead.

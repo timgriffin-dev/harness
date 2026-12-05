@@ -1,7 +1,7 @@
 # 005: The spec, build and review step skills
 
 **Status:** approved (Tim, 2026-12-05)
-**Progress:** 4 of 5 phases done (phase 5 is the review fix-up)
+**Progress:** 5 of 5 phases done (E1–E11 and E14–E16 pass; E12 and E13 wait for real runs)
 **Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
 - How bad if it's wrong? **medium**. Every step session runs through these skills, so a wrong rule repeats on every item; but nothing here can merge, and `report.py` still checks every claim against GitHub.
 - How likely are the evals to miss a mistake? **high**. The unit tests prove the rules are written down and the report format is checked, not that a session follows them. Only real runs (E12, E13) show that.
@@ -213,6 +213,7 @@ E10 is a guard: it passes today and must keep passing once the skills ship (it c
 | Lead files step follow-ups without asking (Tim, 2026-12-05) | Yes: `add.py --new`, then listed under **What changed** in the next brief | Tim's answer to the first open question. An unwanted issue is one click to close; asking would make every follow-up a gate |
 | Can a subagent run `harness:review` in another repo's folder? (build, 2026-12-05) | Yes, with the session fallback kept | Claude Code's subagent docs (code.claude.com/docs/en/sub-agents) say subagents inherit the parent's tools, Skill included, and "can still invoke ... plugin skills through the Skill tool". A subagent starts in lead's folder and inherits its permission mode, so commands in another repo use `git -C <repo>` and may prompt Tim the first time; the docs don't say whether `${CLAUDE_PLUGIN_ROOT}` expands in a skill file read by hand, so lead's prompt gives the subagent the plugin's real root for the read-the-file fallback. E13 confirms it on a real run |
 | One `gh pr checks --watch` in the build (build, 2026-12-05) | Acceptable | It is one blocking wait in the background that ends when the checks do, not a polling loop or a scheduled re-check. The "always report" rule and `report.py`'s `wait` cover a session that stops before it ends |
+| Safety rules after the review (build, 2026-12-05) | Each step skill states "this repo only" and "never push to `main`"; spec and build switch off the default branch first; the brief keeps a one-line Rules line too; `report.py` rejects a spec or build on the default branch, whatever its result, and fails closed when it can't read the default branch | Lead's review of PR #25 found a spec session started on `main` would push straight to it and `report.py` would accept it. The brief's line covers a brief pasted without the skill |
 | Rounds per phase (build, 2026-12-05) | 5, plus the stop after two rounds with no new passing eval | Kept from the spec. This build needed one round per phase; real runs (E12) can change it |
 
 ## Open questions

@@ -137,7 +137,13 @@ def file_new(repo: str, title: str, why: str, gh: Gh = gh_cli) -> dict:
         if not found:
             raise AddError(f"gh issue create returned an unexpected URL {url!r}; check {repo} before filing again")
         repo, number, created = found.group(1), int(found.group(2)), True
-    result = add(f"{repo}#{number}", gh=gh)
+    try:
+        result = add(f"{repo}#{number}", gh=gh)
+    except (AddError, facts.FactsError, state.StateError) as exc:
+        if not created:
+            raise
+        raise AddError(f"filed {repo}#{number}, but couldn't add it to the board ({exc});"
+                       f" don't file it again: run add.py {repo}#{number}") from exc
     return {**result, "issue": f"{repo}#{number}", "created": created}
 
 
