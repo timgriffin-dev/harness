@@ -5,6 +5,12 @@ PR doesn't exist or whose CI is red.
 
 Spec 003, eval E5 (SpecStepTest): a done spec is one whose evals all fail first;
 a done build still means no failing evals.
+
+Spec 005, eval E5 (FollowupsTest): a report may list follow-ups for lead to file.
+Spec 005, eval E6 (ReviewFindingsTest): a done review counts its findings and
+names the commit it reviewed, which must be the PR's head.
+Spec 005, eval E15 (DefaultBranchTest): a spec or build on the repo's default
+branch is rejected.
 """
 
 import contextlib
@@ -47,11 +53,15 @@ def running():
     return [{"__typename": "CheckRun", "name": "evals", "status": "IN_PROGRESS", "conclusion": None}]
 
 
-def fake_gh(prs=None, branches=("feature",)):
+def fake_gh(prs=None, branches=("feature",), default="main"):
     """A stand-in for `gh`: prs maps (repo, number) to a PR's JSON."""
     prs = prs if prs is not None else {("o/r", 7): pr_json()}
 
     def gh(args):
+        if args[0] == "api" and "/branches/" not in args[1]:
+            if default is None:
+                raise facts.FactsError("gh api failed: Not Found (HTTP 404)")
+            return {"full_name": args[1].split("/", 1)[1], "default_branch": default}
         if args[:2] == ["pr", "view"]:
             key = (args[args.index("-R") + 1], int(args[2]))
             if key not in prs:
@@ -67,9 +77,10 @@ def fake_gh(prs=None, branches=("feature",)):
     return gh
 
 
-def pr_json(number=7, state="OPEN", branch="feature", closes=(12,), checks=None):
+def pr_json(number=7, state="OPEN", branch="feature", closes=(12,), checks=None, head="abc1234def5678"):
     return {
         "number": number,
+        "headRefOid": head,
         "url": f"https://github.com/o/r/pull/{number}",
         "state": state,
         "headRefName": branch,
@@ -238,6 +249,139 @@ class SpecStepTest(unittest.TestCase):
         blocked = with_changes(step="spec", result="blocked", pr=None, branch=None,
                                evals={"passed": 3, "failed": 0}, questions=["Which board?"])
         self.assertEqual(report.check_report(blocked, gh=fake_gh())["verdict"], "accept")
+
+
+FOLLOWUP = {"repo": "o/r", "title": "Brief shows stale CI", "why": "Seen while building #12."}
+
+
+class FollowupsTest(unittest.TestCase):
+    """E5: followups is an optional list of {repo, title, why}; lead files them."""
+
+    def test_a_report_with_followups_is_read_and_accepted(self):
+        rep = report.parse_report(message(with_changes(followups=[FOLLOWUP])))
+        self.assertEqual(rep["followups"], [FOLLOWUP])
+        verdict = report.check_report(rep, gh=fake_gh())
+        self.assertEqual(verdict["verdict"], "accept", verdict["reasons"])
+        self.assertEqual(verdict["report"]["followups"], [FOLLOWUP])
+
+    def test_an_empty_list_is_fine(self):
+        self.assertEqual(report.parse_report(message(with_changes(followups=[])))["followups"], [])
+
+    def test_control_a_report_without_followups_still_reads(self):
+        self.assertEqual(report.parse_report(message(GOOD)), GOOD)
+
+    def test_bad_followups_are_errors(self):
+        for bad in (
+            "file an issue",
+            ["Brief shows stale CI"],
+            [{"repo": "o/r", "title": "T"}],
+            [{"repo": "o/r", "title": "", "why": "w"}],
+            [{"repo": "or", "title": "T", "why": "w"}],
+            [{"repo": "o/r", "title": "T", "why": "w", "labels": ["bug"]}],
+            [{"repo": "o/r", "title": 5, "why": "w"}],
+        ):
+            with self.subTest(bad=bad), self.assertRaises(report.ReportError):
+                report.parse_report(message(with_changes(followups=bad)))
+
+
+REVIEW = with_changes(step="review", evals={"passed": 5, "failed": 0},
+                      findings={"must_fix": 0, "nits": 2, "commit": "abc1234"})
+
+
+class ReviewFindingsTest(unittest.TestCase):
+    """E6: a done review counts must-fix and nit findings, on the PR's head commit."""
+
+    def check(self, rep, gh=None):
+        return report.check_report(report.parse_report(message(rep)), gh=gh or fake_gh())
+
+    def test_a_clean_review_of_the_head_commit_is_accepted(self):
+        verdict = self.check(REVIEW)
+        self.assertEqual(verdict["verdict"], "accept", verdict["reasons"])
+
+    def test_a_review_with_must_fix_findings_is_still_accepted(self):
+        # The review step is done; lead sends the findings back as a build step.
+        rep = copy.deepcopy(REVIEW)
+        rep["findings"]["must_fix"] = 2
+        verdict = self.check(rep)
+        self.assertEqual(verdict["verdict"], "accept", verdict["reasons"])
+        self.assertEqual(verdict["report"]["findings"]["must_fix"], 2)
+
+    def test_a_done_review_without_findings_is_rejected(self):
+        rep = copy.deepcopy(REVIEW)
+        del rep["findings"]
+        verdict = self.check(rep)
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("findings" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_a_review_of_an_older_commit_is_rejected(self):
+        rep = copy.deepcopy(REVIEW)
+        rep["findings"]["commit"] = "0ld0ld0"
+        verdict = self.check(rep)
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("commit" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_a_full_head_sha_matches_too(self):
+        rep = copy.deepcopy(REVIEW)
+        rep["findings"]["commit"] = "abc1234def5678"
+        self.assertEqual(self.check(rep)["verdict"], "accept")
+
+    def test_a_too_short_commit_is_rejected(self):
+        rep = copy.deepcopy(REVIEW)
+        rep["findings"]["commit"] = "abc"
+        verdict = self.check(rep)
+        self.assertEqual(verdict["verdict"], "reject")
+
+    def test_bad_findings_are_errors(self):
+        for bad in (
+            {"must_fix": 0, "nits": 0},
+            {"must_fix": -1, "nits": 0, "commit": "abc1234"},
+            {"must_fix": 0, "nits": 0, "commit": "abc1234", "blockers": 1},
+            {"must_fix": True, "nits": 0, "commit": "abc1234"},
+            "none",
+        ):
+            with self.subTest(bad=bad), self.assertRaises(report.ReportError):
+                report.parse_report(message(with_changes(step="review", findings=bad)))
+
+    def test_findings_on_another_step_are_an_error(self):
+        with self.assertRaises(report.ReportError):
+            report.parse_report(message(with_changes(findings={"must_fix": 0, "nits": 0, "commit": "abc1234"})))
+
+    def test_control_a_build_without_findings_is_still_accepted(self):
+        self.assertEqual(self.check(GOOD)["verdict"], "accept")
+
+
+class DefaultBranchTest(unittest.TestCase):
+    """E15: a spec or build never lands on the repo's default branch (review of PR #25)."""
+
+    def spec_on(self, branch, result="done"):
+        return with_changes(step="spec", result=result, branch=branch, pr=None, evals={"passed": 0, "failed": 3})
+
+    def test_a_done_spec_on_main_is_rejected(self):
+        verdict = report.check_report(self.spec_on("main"), gh=fake_gh(branches=("feature", "main")))
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("default branch" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_a_blocked_spec_on_main_is_rejected_too(self):
+        verdict = report.check_report(self.spec_on("main", result="blocked"), gh=fake_gh(branches=("main",)))
+        self.assertEqual(verdict["verdict"], "reject")
+
+    def test_a_build_on_the_default_branch_is_rejected(self):
+        gh = fake_gh(prs={("o/r", 7): pr_json(branch="trunk")}, default="trunk")
+        verdict = report.check_report(with_changes(branch="trunk"), gh=gh)
+        self.assertEqual(verdict["verdict"], "reject")
+        self.assertTrue(any("default branch" in r for r in verdict["reasons"]), verdict["reasons"])
+
+    def test_an_unreadable_default_branch_is_rejected(self):
+        verdict = report.check_report(self.spec_on("feature"), gh=fake_gh(default=None))
+        self.assertEqual(verdict["verdict"], "reject")
+
+    def test_control_a_branch_named_main_is_fine_where_main_is_not_the_default(self):
+        verdict = report.check_report(self.spec_on("main"), gh=fake_gh(branches=("main",), default="trunk"))
+        self.assertEqual(verdict["verdict"], "accept", verdict["reasons"])
+
+    def test_control_a_feature_branch_is_accepted(self):
+        self.assertEqual(report.check_report(self.spec_on("feature"), gh=fake_gh())["verdict"], "accept")
+        self.assertEqual(report.check_report(GOOD, gh=fake_gh())["verdict"], "accept")
 
 
 class CliTest(unittest.TestCase):

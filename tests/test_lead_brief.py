@@ -5,6 +5,9 @@ what needs attention, from fresh GitHub facts, and never saves unless asked.
 
 Spec 004, eval E5 (LeadStateTest): brief reads norms, then an unread handoff,
 then the facts; lists project files; marks the handoff read only on --save.
+
+Spec 005, eval E8 (WriterNoteTest): a plain run also notes when this session
+wrote the unread handoff.
 """
 
 import contextlib
@@ -182,7 +185,7 @@ class LeadStateTest(CliTestCase):
     """E5: norms, then an unread handoff, then facts; read marked only on --save."""
 
     def setUp(self):
-        super().setUp()
+        CliTestCase.setUp(self)  # explicit, so WriterNoteTest can share this setUp
         (self.home / "config.json").write_text(json.dumps(
             {"owner": "o", "project": "1", "repos": {"o/r": "~/code/r", "o/s": "~/code/s"}}))
         (self.home / "norms.md").write_text(NORMS)
@@ -288,6 +291,48 @@ class LeadStateTest(CliTestCase):
         result = self.brief()
         self.assertEqual(result["projects"], ["o/r"])
         self.assertNotIn("secret plans", json.dumps(result))
+
+
+class WriterNoteTest(CliTestCase):
+    """Spec 005, E8: a plain run (not only --save) says when this session wrote the unread handoff,
+    so the skill's first step can skip Picking up."""
+
+    # Same state and helpers as LeadStateTest, without re-running its tests.
+    setUp = LeadStateTest.setUp
+    log_texts = LeadStateTest.log_texts
+    brief = LeadStateTest.brief
+    write_handoff_as = LeadStateTest.write_handoff_as
+    save_as = LeadStateTest.save_as
+
+    def plain_as(self, session):
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": session}):
+            return self.brief()
+
+    def wrote_note(self, result):
+        return [n for n in result["notes"] if "this session wrote it" in n]
+
+    def test_plain_run_from_the_writing_session_says_so(self):
+        self.write_handoff_as("lead-a")
+        result = self.plain_as("lead-a")
+        self.assertIsNotNone(result["handoff"])
+        self.assertEqual(len(self.wrote_note(result)), 1)
+        self.assertEqual(self.log_texts()[-1], "handoff written by lead-a", "a plain run marks nothing")
+
+    def test_save_from_the_writing_session_still_says_it_once(self):
+        self.write_handoff_as("lead-a")
+        self.assertEqual(len(self.wrote_note(self.save_as("lead-a"))), 1)
+
+    def test_control_another_sessions_plain_run_has_no_such_note(self):
+        self.write_handoff_as("lead-a")
+        result = self.plain_as("lead-b")
+        self.assertIsNotNone(result["handoff"])
+        self.assertEqual(self.wrote_note(result), [])
+        self.assertEqual(self.log_texts()[-1], "handoff written by lead-a")
+
+    def test_control_no_note_once_the_handoff_is_read(self):
+        self.write_handoff_as("lead-a")
+        self.save_as("lead-b")
+        self.assertEqual(self.wrote_note(self.plain_as("lead-a")), [])
 
 
 if __name__ == "__main__":

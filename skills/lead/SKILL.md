@@ -1,6 +1,6 @@
 ---
 name: lead
-description: Runs the work across all projects from one long-lived chat. Use when the user says brief, go #N, wrap, merge #N, or asks what's next, what changed or what's waiting on them. Hands each step (spec, build, review) to its own session, checks every report against GitHub, moves the board only when evals pass, and merges only on the user's word.
+description: Runs the work across all projects from one long-lived chat. Use when the user says brief, go #N, wrap, merge #N, or asks what's next, what changed or what's waiting on them. Hands each step to its step skill (spec and build in their own sessions, review in a fresh subagent), checks every report against GitHub, moves the board only when evals pass, and merges only on the user's word.
 ---
 
 # lead
@@ -24,6 +24,10 @@ You run the work; you don't do it. Step sessions build. You decide what's next, 
 - Run `brief.py` before saying anything about the state of the work.
 - Move items only with `move.py`; never edit the board or item files by hand.
 - New issues reach the board only through `add.py`. It puts an open issue from a repo in config into Idea, and leaves an item already on the board where it is.
+- A step's brief tells its session to run `/harness:<step>` for the item; that skill owns the step's rules and report format.
+- Run a review as a fresh subagent, not a fork and not a new session; start a review session only when a subagent can't run it.
+- File a report's `followups` only with `add.py --new`, which skips any that match an open issue.
+- A review with must-fix findings goes back as a `build` step that lists them, then a `recheck` review of only those fixes.
 - Check every report with `report.py` before acting on it.
 - Merge only when Tim says "merge #N" for that item, and only with `merge.py`.
 - Step sessions never start sessions of their own.
@@ -59,44 +63,45 @@ You run the work; you don't do it. Step sessions build. You decide what's next, 
    |---|---|---|
    | Idea | `spec` | `specs/NNN-name.md` committed on a pushed branch, every eval shown failing first |
    | Spec, approved by Tim | `build` | phases built until their evals pass; branch pushed; PR open that closes the item; CI green |
-   | Review | `review` | a fresh session reviews the PR against its spec and lists every finding |
+   | Review | `review` | a fresh subagent reviews the PR's head commit against its spec and lists every finding |
 
-3. Start the step as its own session (below). Log it: `state.py set owner--repo--N step=<step> session=<id>`.
+3. Start a `spec` or `build` step as its own session, and a `review` as a subagent (both below). Log it: `state.py set owner--repo--N step=<step> session=<id>` (for a subagent, `session=subagent`).
 4. Tell Tim in one line what started and what you'll check when it reports.
 
 Work with no code (a settings change): Tim does it or approves it, closes the issue with the evidence, and labels it `no-code`. Then `move.py ... Done`.
 
 ### Starting a step session
 
-Use the app's tool for starting a session when you have one: a fresh session, in the repo's folder from config, with the brief below. Without such a tool, print the brief for Tim to paste into a new chat. Either way, use this brief:
+Use the app's tool for starting a session when you have one: a fresh session, in the repo's folder from config, with the brief below. Without such a tool, print the brief for Tim to paste into a new chat. The step skill (`/harness:spec`, `/harness:build`, `/harness:review`) carries the step's procedure, its rules (never merge, never file issues, never start sessions, ask Tim only for his decisions), how it counts evals, and the report block, so the brief carries only what this item needs:
 
 ~~~
-Step: <spec | build | review> for <owner/repo#N>: <title>
+Run /harness:<step> for <owner/repo#N>.
 Repo: <local path>   Spec: <path, if any>   Branch: <name, if any>
-Do: <one or two sentences: what this step must produce>
-Rules: work only in this repo; don't start other sessions; never push to main;
-never merge; never bypass the secret-scan hook. Ask Tim, in this session, when
-a decision is his.
-A spec report counts only evals that fail first; passing regression guards are listed separately.
-In a spec, mark each guard `no (guard)` in the "Done when" table and name it in
-the summary; don't count it in "evals".
-Finish: end your last message with exactly one report block:
-```lead-report
-{"item": "<owner/repo#N>", "step": "<step>", "result": "done | blocked | needs-decision",
- "branch": "<branch or null>", "pr": <PR number or null>,
- "evals": {"passed": <n>, "failed": <n>}, "summary": "<one or two sentences>",
- "questions": ["<anything only Tim can answer>"]}
-```
+Rules: work only in this repo, on a branch of your own; never push to main;
+never merge; never bypass the secret-scan hook; never start other sessions.
+Notes: <only what this item needs: Tim's approval and risk ratings for a build,
+the must-fix list for a recheck, anything Tim said about it; or "none">
 ~~~
+
+For a `build`, the notes carry Tim's approval in his words, with the date and both risk ratings; the build records them in the spec. For a build after a review, they list each must-fix finding (`file:line`, what's wrong, what would fix it).
+
+### Running a review
+
+1. Start it with your Agent tool: a fresh `general-purpose` subagent, not a fork, so it doesn't inherit your view of the work. Prompt it with the brief above (step `review`, plus `recheck` and the must-fix list for a recheck), the repo's local folder from config, and: "Invoke the `harness:review` skill with `<owner/repo#N>` as its argument. If you can't, read `${CLAUDE_PLUGIN_ROOT}/skills/review/SKILL.md` and follow it; that file writes the plugin's root as a variable, and its value is `${CLAUDE_PLUGIN_ROOT}`."
+2. It makes its own detached checkout of the PR head in the repo's folder and removes it afterwards, so your folder doesn't matter.
+3. Its final message is its report: save it to a file and check it like any step's (below).
+4. Fallback: when a subagent can't run (no Agent tool, it can't reach the repo, or it ends without a report), start a review session with the brief instead.
 
 ### When a step session reports
 
 1. Save its last message to a file and run `report.py check <file>`.
 2. On **accept**:
-   - `spec` done → `move.py ... Spec`, then ask Tim to approve the spec.
-   - `build` done → `move.py ... Review`, then `go` the review.
-   - `review` done with no must-fix findings → ask Tim "merge #N?". With findings → send them back as a new `build` step.
+   - `spec` done → `move.py ... Spec`, then ask Tim to approve the spec, with its proposed risk ratings and open questions.
+   - `build` done → `move.py ... Review`, then run the review.
+   - `review` done with `findings.must_fix` 0 → ask Tim "merge #N?", with the nits in one line each. With must-fix findings → a `build` step whose notes list them, then a `recheck` review of only those fixes.
    - `blocked` or `needs-decision` → put its questions to Tim.
+   - `followups` (any step, any result): file each with `add.py --new owner/repo --title "..." --why "..."` without asking Tim, and list them, with their issue numbers and whether each was new, under **What changed** in the next brief. Tim closes any he doesn't want.
+   - A spec report counts only evals that fail first; passing regression guards are listed separately.
 3. On **wait**: CI is still running. Check again when it finishes; don't poll in a loop.
 4. On **reject**: tell Tim the reasons. The item stays where it is.
 5. Save the verdict: `state.py set owner--repo--N last_report=<accept|reject|wait>` and log one line.

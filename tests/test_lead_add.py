@@ -5,6 +5,11 @@ Idea, is a no-op when the issue is already there, refuses repos that aren't in
 config, and writes nothing when it refuses or fails.
 
 E8 (CaseTest): repo names compare to config case-insensitively.
+
+Spec 005, E7 (NewIssueTest): `add.py --new` files a report's follow-up as an
+issue and puts it in Idea, unless an open issue with the same title exists.
+Spec 005, E16 (FiledButNotAddedTest): when the issue is filed but the board add
+fails, the error names the filed issue, so nobody files it again.
 """
 
 import contextlib
@@ -314,6 +319,111 @@ class CliTest(AddTestCase):
         self.assertEqual(result["outcome"], "added")
         self.assertEqual(result["stage"], "Idea")
         self.assertEqual(result["reasons"], [])
+
+
+class FilingGh(FakeGh):
+    """FakeGh that can also list and create issues."""
+
+    def __init__(self, open_titles=(), **kw):
+        super().__init__(**kw)
+        self.open = [{"number": 20 + i, "title": title, "url": f"https://github.com/o/r/issues/{20 + i}"}
+                     for i, title in enumerate(open_titles)]
+        for issue in self.open:
+            self.issues[("o/r", issue["number"])] = {**issue, "state": "OPEN"}
+        self.created = []
+
+    def writes(self):
+        return self.created + super().writes()
+
+    def __call__(self, args):
+        if args[:2] == ["issue", "list"]:
+            return self.open
+        if args[:2] == ["issue", "create"]:
+            self.created.append(args)
+            url = "https://github.com/o/r/issues/30"
+            self.issues[("o/r", 30)] = {"number": 30, "title": arg(args, "--title"), "state": "OPEN", "url": url}
+            return url
+        return super().__call__(args)
+
+
+class NewIssueTest(AddTestCase):
+    """E7: --new files a follow-up once, then adds it to Idea."""
+
+    def file(self, gh, *extra, repo="o/r", title="Brief shows stale CI", why="Seen while building o/r#12."):
+        out = io.StringIO()
+        argv = ["--new", repo, "--title", title, "--why", why, *extra]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = add.main(argv, gh=gh)
+        self.output = out.getvalue()
+        return code
+
+    def test_files_a_new_issue_and_adds_it_to_idea(self):
+        gh = FilingGh()
+        self.assertEqual(self.file(gh), 0)
+        self.assertEqual(len(gh.created), 1)
+        self.assertEqual(arg(gh.created[0], "-R"), "o/r")
+        self.assertEqual(arg(gh.created[0], "--title"), "Brief shows stale CI")
+        self.assertIn("Seen while building o/r#12.", arg(gh.created[0], "--body"))
+        result = self.result()
+        self.assertEqual((result["outcome"], result["issue"], result["created"]), ("added", "o/r#30", True))
+        self.assertEqual(len(gh.item_adds), 1)
+        self.assertEqual(arg(gh.item_adds[0], "--url"), "https://github.com/o/r/issues/30")
+
+    def test_an_open_issue_with_the_same_title_is_not_filed_again(self):
+        gh = FilingGh(open_titles=["  brief SHOWS stale   ci "])
+        self.assertEqual(self.file(gh), 0)
+        self.assertEqual(gh.created, [])
+        result = self.result()
+        self.assertEqual((result["issue"], result["created"]), ("o/r#20", False))
+        self.assertEqual(arg(gh.item_adds[0], "--url"), "https://github.com/o/r/issues/20")
+
+    def test_control_a_different_title_is_filed(self):
+        gh = FilingGh(open_titles=["Brief shows stale CI checks"])
+        self.assertEqual(self.file(gh), 0)
+        self.assertEqual(len(gh.created), 1)
+
+    def test_a_repo_missing_from_config_is_refused_before_anything_is_filed(self):
+        gh = FilingGh()
+        self.assertEqual(self.file(gh, repo="x/y"), 1)
+        self.assertEqual(gh.writes(), [])
+        self.assertEqual(self.result()["outcome"], "refused")
+
+    def test_a_blank_title_or_why_is_an_error_and_files_nothing(self):
+        for kw in ({"title": "  "}, {"why": ""}):
+            with self.subTest(**kw):
+                gh = FilingGh()
+                self.assertEqual(self.file(gh, **kw), 2)
+                self.assertEqual(gh.writes(), [])
+
+    def test_control_the_old_form_still_adds_an_existing_issue(self):
+        self.assertEqual(self.run_cli("o/r#12", FakeGh()), 0)
+        self.assertEqual(self.result()["outcome"], "added")
+
+
+class FiledButNotAddedTest(AddTestCase):
+    """E16: the issue was filed, then the board add failed: the error names the issue."""
+
+    def run_new(self, gh):
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = add.main(["--new", "o/r", "--title", "Brief shows stale CI", "--why", "w"], gh=gh)
+        return code, err.getvalue()
+
+    def test_a_failed_board_add_names_the_filed_issue(self):
+        gh = FilingGh(total=600)  # a partly read board makes the add fail
+        code, err = self.run_new(gh)
+        self.assertEqual(code, 2)
+        self.assertEqual(len(gh.created), 1)
+        self.assertIn("o/r#30", err)
+        self.assertIn("add.py o/r#30", err)
+
+    def test_control_a_failure_before_filing_names_no_issue(self):
+        gh = FilingGh()
+        gh.open = None  # the open issues can't be read
+        code, err = self.run_new(gh)
+        self.assertEqual(code, 2)
+        self.assertEqual(gh.created, [])
+        self.assertNotIn("#30", err)
 
 
 if __name__ == "__main__":

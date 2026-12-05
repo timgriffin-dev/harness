@@ -65,6 +65,19 @@ def run_gh(args: list[str]) -> Any:
         raise FactsError(f"gh {' '.join(args[:2])} returned something that isn't JSON") from exc
 
 
+def run_gh_text(args: list[str]) -> str:
+    """Run `gh` for a command that prints text, not JSON (like `gh issue create`)."""
+    try:
+        done = subprocess.run(["gh", *args], capture_output=True, text=True, timeout=60)
+    except FileNotFoundError as exc:
+        raise FactsError("gh is not installed") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise FactsError(f"gh {' '.join(args[:2])} timed out") from exc
+    if done.returncode != 0:
+        raise FactsError(f"gh {' '.join(args[:2])} failed: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
 def ci_result(checks: list[dict] | None) -> str:
     """Collapse a PR's checks into pass, fail, pending or none."""
     if not checks:

@@ -13,9 +13,14 @@ one report block:
       "pr": 7 | null,
       "evals": {"passed": 5, "failed": 0},
       "summary": "One or two sentences.",
-      "questions": ["Anything only a person can answer."]
+      "questions": ["Anything only a person can answer."],
+      "followups": [{"repo": "owner/repo", "title": "...", "why": "one line"}],
+      "findings": {"must_fix": 0, "nits": 2, "commit": "abc1234"}
     }
     ```
+
+`followups` is optional on every step: follow-ups for lead to file with
+`add.py --new`. `findings` belongs to a review only, and a done review needs it.
 
 lead never believes a report on its own word. This script checks it:
 
@@ -27,6 +32,12 @@ lead never believes a report on its own word. This script checks it:
   evals that must fail first; regression guards that already pass are marked
   in the spec's table and named in the summary, not counted.
 - A "done" build, review or ship can't also say evals failed.
+- A spec or build, whatever its result, never names the repo's default branch:
+  that work belongs on a branch of its own. A default branch that can't be
+  read is a reject too.
+- A "done" review needs `findings`, and its `commit` must be the PR's head
+  (at least 7 hex characters, a prefix of `headRefOid`). Must-fix findings
+  don't make it a reject: lead routes them back to a build.
 
 Usage:
     report.py check FILE    (or - for stdin)
@@ -52,10 +63,16 @@ import facts  # noqa: E402
 STEPS = {"spec", "build", "review", "ship"}
 RESULTS = {"done", "blocked", "needs-decision"}
 NEEDS_GREEN_CI = {"build", "review", "ship"}
+OWN_BRANCH = {"spec", "build"}
 FIELDS = {"item", "step", "result", "branch", "pr", "evals", "summary", "questions"}
+OPTIONAL = {"followups", "findings"}
+FOLLOWUP_KEYS = {"repo", "title", "why"}
+FINDINGS_KEYS = {"must_fix", "nits", "commit"}
+REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
+SHA = re.compile(r"^[0-9a-f]{7,40}$")
 ITEM = re.compile(r"^([\w.-]+/[\w.-]+)#(\d+)$")
 BLOCK = re.compile(r"```lead-report\n(.*?)\n```", re.DOTALL)
-PR_JSON = "number,url,state,headRefName,closingIssuesReferences,statusCheckRollup"
+PR_JSON = "number,url,state,headRefOid,headRefName,closingIssuesReferences,statusCheckRollup"
 
 Gh = Callable[[list[str]], Any]
 
@@ -66,6 +83,25 @@ class ReportError(Exception):
 
 def is_count(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def valid_followups(value: Any) -> bool:
+    if not isinstance(value, list):
+        return False
+    for item in value:
+        if not (isinstance(item, dict) and set(item) == FOLLOWUP_KEYS):
+            return False
+        if not all(isinstance(item[k], str) and item[k].strip() for k in FOLLOWUP_KEYS):
+            return False
+        if not REPO.match(item["repo"]):
+            return False
+    return True
+
+
+def valid_findings(value: Any) -> bool:
+    return (isinstance(value, dict) and set(value) == FINDINGS_KEYS
+            and is_count(value["must_fix"]) and is_count(value["nits"])
+            and isinstance(value["commit"], str))
 
 
 def parse_report(text: str) -> dict:
@@ -80,7 +116,7 @@ def parse_report(text: str) -> dict:
         raise ReportError(f"the report isn't valid JSON: {exc}") from exc
     if not isinstance(rep, dict):
         raise ReportError("the report must be a JSON object")
-    missing, unknown = FIELDS - set(rep), set(rep) - FIELDS
+    missing, unknown = FIELDS - set(rep), set(rep) - FIELDS - OPTIONAL
     if missing:
         raise ReportError(f"missing field(s): {', '.join(sorted(missing))}")
     if unknown:
@@ -103,6 +139,14 @@ def parse_report(text: str) -> dict:
         problems.append("summary must be text")
     if not (isinstance(rep["questions"], list) and all(isinstance(q, str) for q in rep["questions"])):
         problems.append("questions must be a list of text")
+    if "followups" in rep and not valid_followups(rep["followups"]):
+        problems.append('followups must be a list of {"repo": "owner/repo", "title": "...", "why": "..."}'
+                        " with non-empty text and no other keys")
+    if "findings" in rep:
+        if rep["step"] != "review":
+            problems.append("only a review reports findings")
+        elif not valid_findings(rep["findings"]):
+            problems.append('findings must be {"must_fix": N, "nits": N, "commit": "<sha>"} with whole numbers')
     if problems:
         raise ReportError("; ".join(problems))
     return rep
@@ -147,8 +191,32 @@ def check_report(rep: dict, gh: Gh = facts.run_gh) -> dict:
                     reasons.append(f"no CI checks ran on PR #{rep['pr']}; evals must run in CI")
                 elif ci == "pending":
                     waiting = True
+            if "findings" in rep:
+                sha = rep["findings"]["commit"].lower()
+                head = (pr.get("headRefOid") or "").lower()
+                if not SHA.match(sha):
+                    reasons.append(f"findings.commit {sha!r} must be at least 7 hex characters of a commit")
+                elif not head.startswith(sha):
+                    reasons.append(f"the review is of commit {sha}, but PR #{rep['pr']}'s head is {head[:12] or 'unknown'};"
+                                   " review the head commit")
     elif done and rep["step"] in NEEDS_GREEN_CI:
         reasons.append(f"a done {rep['step']} needs a PR")
+
+    if rep["step"] in OWN_BRANCH and rep["branch"]:
+        try:
+            default = (gh(["api", f"repos/{repo}"]) or {}).get("default_branch")
+        except facts.FactsError as exc:
+            default = None
+            reasons.append(f"{repo}'s default branch could not be read ({exc})")
+        else:
+            if not default:
+                reasons.append(f"{repo}'s default branch could not be read")
+        if default and rep["branch"] == default:
+            reasons.append(f"a {rep['step']} works on a branch of its own, but {rep['branch']!r}"
+                           f" is {repo}'s default branch")
+
+    if done and rep["step"] == "review" and "findings" not in rep:
+        reasons.append("a done review needs findings: must_fix, nits and the commit it reviewed")
 
     if done and rep["step"] == "spec":
         if not rep["branch"]:
