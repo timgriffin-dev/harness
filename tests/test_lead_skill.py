@@ -2,6 +2,8 @@
 
 Spec 001, eval E7: the lead skill still states its commands and rules.
 Removing any required line makes this test fail, and names exactly that line.
+Spec 005, eval E9: the brief hands each step to its skill, reviews run as a
+subagent, follow-ups are filed with add.py --new.
 """
 
 import unittest
@@ -30,6 +32,11 @@ REQUIRED = {
     "state files only through scripts": "Write the handoff only with `handoff.py`, and project files only with `project.py` after Tim approves the text.",
     "old lead never starts the new one": "The old lead never starts the new one; Tim starts it.",
     "norms never loosen safety rules": "If `norms.md` and these rules disagree, these rules win on safety: norms can tighten them, never loosen them. Tell Tim about the conflict.",
+    # Spec 005, E9.
+    "steps run their skill": "A step's brief tells its session to run `/harness:<step>` for the item; that skill owns the step's rules and report format.",
+    "review as a subagent": "Run a review as a fresh subagent, not a fork and not a new session; start a review session only when a subagent can't run it.",
+    "follow-ups via add.py": "File a report's `followups` only with `add.py --new`, which skips any that match an open issue.",
+    "must-fix goes back to build": "A review with must-fix findings goes back as a `build` step that lists them, then a `recheck` review of only those fixes.",
 }
 
 
@@ -61,6 +68,10 @@ class SkillTest(unittest.TestCase):
         for name, line in REQUIRED.items():
             with self.subTest(rule=name):
                 self.assertEqual(missing(self.text.replace(line, "")), [name])
+
+    def test_report_format_lives_in_the_step_skills(self):
+        # Spec 005, E9: the brief no longer carries the report block; the step skills do.
+        self.assertNotIn("```lead-report", self.text)
 
     def test_frontmatter_names_the_skill(self):
         self.assertTrue(self.text.startswith("---\nname: lead\n"))
