@@ -101,7 +101,7 @@ Each report template shows `answered` as optional (`[]` when none).
 | E4 | `move.py` and `merge.py` record a non-transient refusal, not a transient-only one (CI running, mergeability being checked), and clear it on a later success | `python3 -m unittest tests/test_lead_gates.py -k RefusalRecordTest` | exit 0 | yes |
 | E5 | `brief.py` JSON has `gates` after `attention`, from facts and item files; answering a gate drops it on the next run; `attention` no longer has the merge line but flags green-without-clean-review; facts PRs carry `head`; the `gh` calls are the same list as today's for a board of 1 item and of 30 items with gates on all of them (API budget) | `python3 -m unittest tests/test_lead_brief.py -k GatesTest` | exit 0 | yes |
 | E6 | `handoff.py write` refuses `spec-approval`, `merge`, `question` and `refusal` gates with the fixed reason and accepts `machine` ones (control); `brief.py` notes a handoff machine gate with no open record, and not one that has it (control) | `python3 -m unittest tests/test_lead_handoff.py tests/test_lead_brief.py -k HandoffGatesTest` | exit 0 | yes |
-| E7 | The lead skill states the five new rules (removing any line fails, by the existing ablation test) | `python3 -m unittest tests/test_lead_skill.py` | exit 0 | yes |
+| E7 | The lead skill states the five new rules, plus Tim's two rules added during the build (lanes, archiving; #29) (removing any line fails, by the existing ablation test) | `python3 -m unittest tests/test_lead_skill.py` | exit 0 | yes |
 | E8 | Each step skill states the two answer rules, and its report template, filled, still passes `report.py` with an `answered` list | `python3 -m unittest tests/test_step_skills.py -k AnsweredRulesTest` | exit 0 | yes |
 | E9 | All of harness's evals pass, so nothing else broke | `python3 evals/run_evals.py` | exit 0 | yes (E1 to E8 fail) |
 | E10 | Real use: a day of lead where Tim sees only gates, each result first with a recommendation and one line of why; an approval Tim gives in a step session drops out of the next brief; no merge happens without "merge #N" in the lead chat | Graded by Tim, against that day's briefs | Tim says yes | yes (no `gates` list exists) |
@@ -157,6 +157,8 @@ Guards already passing, not counted: E5's `test_budget_one_item` (today's call l
 | Spec Status line and `spec-approval` | Not read: the item file's `approval` is the only record | Build took the spec session's lean (open question 2), per lead's brief, 2026-12-05 |
 | Report rejects before a gate | Two in a row (`rejects` >= 2) | Build took the spec session's lean (open question 3), per lead's brief, 2026-12-05 |
 | `rejects` on a `wait` verdict | Left as it is: a reject adds one, an accept resets it to 0, a wait (CI still running) changes nothing | A wait is neither a reject nor an accept; resetting on it would hide a stuck item that alternates reject and wait |
+| Lanes (Tim's rule, added during the build, #29) | At most one active item per lane, one lane for portfolio-site and one for harness; lead checks the lane is free before starting a step and queues the rest | Tim, 2026-12-05, via lead. Checked by E7's skill-text test |
+| Archiving step sessions (Tim's rule, added during the build, #29) | After each handoff lead archives the finished step session unasked: the spec session once its build starts, the build session once its PR merges (kept while review fixes may go back to it); review subagents need none | Tim, 2026-12-05, via lead. Checked by E7's skill-text test |
 
 ## Open questions
 

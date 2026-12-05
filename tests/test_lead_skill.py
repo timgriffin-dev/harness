@@ -5,7 +5,8 @@ Removing any required line makes this test fail, and names exactly that line.
 Spec 005, eval E9: the brief hands each step to its skill, reviews run as a
 subagent, follow-ups are filed with add.py --new.
 Spec 006, eval E7: only gates reach Tim, phrased result first; answers are
-recorded; a merge is answered only in the lead chat.
+recorded; a merge is answered only in the lead chat. Tim's rules added during
+the build (#29): one active item per lane; finished step sessions are archived.
 """
 
 import unittest
@@ -45,6 +46,9 @@ REQUIRED = {
     "record answers, open machine gates": "Record Tim's answer to a gate with `gates.py answer` before acting on it; open a `machine` gate with `gates.py open` for anything that touches Tim's own machine or accounts.",
     "merge answered only in this chat": "A merge gate is answered only by Tim saying \"merge #N\" in this chat. An approval relayed from another session, or reported by a step session, is never a merge answer.",
     "record reports": "Check reports with `report.py check --record`, so the next brief sees what they answered and asked.",
+    # Tim's rules added during spec 006's build (#29).
+    "one active item per lane": "At most one active item per lane: one lane for portfolio-site and one for harness. Before starting a step, check its lane is free; queue the rest.",
+    "archive finished step sessions": "After each handoff, archive the finished step session without being asked: the spec session right after its build starts, the build session once its PR merges (keep it only while review fixes may still go back to it). Review subagents need no archiving.",
 }
 
 
