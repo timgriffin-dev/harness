@@ -8,6 +8,10 @@ then the facts; lists project files; marks the handoff read only on --save.
 
 Spec 005, eval E8 (WriterNoteTest): a plain run also notes when this session
 wrote the unread handoff.
+
+Spec 006, eval E5 (GatesTest): brief lists Tim's gates from facts and item
+files, with no extra gh calls; E6 (HandoffGatesTest): brief notes a handoff
+machine gate that no item file records.
 """
 
 import contextlib
@@ -24,6 +28,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lead"))
 import brief  # noqa: E402
 import handoff  # noqa: E402
+import state  # noqa: E402
 
 
 def item(number, stage="Idea", state="OPEN", pr=None, labels=(), title=None):
@@ -333,6 +338,111 @@ class WriterNoteTest(CliTestCase):
         self.write_handoff_as("lead-a")
         self.save_as("lead-b")
         self.assertEqual(self.wrote_note(self.plain_as("lead-a")), [])
+
+
+HEAD = "abc1234def5678"
+
+
+class GatesTest(CliTestCase):
+    """Spec 006, E5."""
+
+    def setUp(self):
+        CliTestCase.setUp(self)
+        self.calls = []
+        self.items = 1
+        self.pr = None
+
+    def gh(self, args):
+        self.calls.append(args[:2] + ([args[2]] if args[:2] == ["project", "item-list"] else
+                                      [args[args.index("-R") + 1]] if "-R" in args else []))
+        if args[:2] == ["project", "item-list"]:
+            items = [{"id": f"PVTI_{n}", "title": f"I{n}", "status": self.stage, "labels": [],
+                      "content": {"type": "Issue", "number": n, "title": f"I{n}", "repository": "o/r", "url": "u"}}
+                     for n in range(1, self.items + 1)]
+            return {"items": items, "totalCount": len(items)}
+        if args[:2] == ["pr", "list"]:
+            return [self.pr] if self.pr else []
+        if args[:2] == ["issue", "list"]:
+            return [{"number": n, "state": "OPEN"} for n in range(1, self.items + 1)]
+        raise AssertionError(f"unexpected gh call {args}")
+
+    def brief(self, *argv):
+        code, out, err = self.run_cli(*argv)
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def green_pr(self):
+        return {"number": 7, "title": "PR", "url": "u", "state": "OPEN", "isDraft": False, "headRefName": "b",
+                "headRefOid": HEAD, "closingIssuesReferences": [{"number": 1}],
+                "statusCheckRollup": [{"__typename": "CheckRun", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+
+    def test_gates_come_after_attention(self):
+        keys = list(self.brief())
+        self.assertIn("gates", keys)
+        self.assertEqual(keys.index("gates"), keys.index("attention") + 1)
+
+    def test_spec_waiting_for_approval_is_a_gate_until_answered(self):
+        self.assertEqual([(g["item"], g["kind"]) for g in self.brief()["gates"]], [("o/r#1", "spec-approval")])
+        state.update_item("o--r--1", approval={"said": "ok", "at": "T", "where": "lead",
+                                               "impact": "low", "miss": "low"})
+        self.assertEqual(self.brief()["gates"], [])
+
+    def test_prs_carry_their_head(self):
+        self.pr = self.green_pr()
+        self.assertEqual(self.brief()["facts"]["items"][0]["pr"]["head"], HEAD)
+
+    def test_merge_gate_replaces_the_attention_line(self):
+        self.stage, self.pr = "Review", self.green_pr()
+        result = self.brief()
+        self.assertEqual(result["gates"], [])
+        self.assertEqual(result["attention"], ["o/r#1: PR #7 is green but has no clean review of abc1234"])
+        state.update_item("o--r--1", review={"commit": "abc1234", "must_fix": 0, "nits": 0})
+        result = self.brief()
+        self.assertEqual([g["kind"] for g in result["gates"]], ["merge"])
+        self.assertFalse(any("merge on your word" in line for line in result["attention"]))
+        self.assertEqual(result["attention"], [])
+
+    def expected_calls(self):
+        return [["project", "item-list", "1"], ["pr", "list", "o/r"], ["issue", "list", "o/r"]]
+
+    def test_budget_one_item(self):
+        # Guard: today's calls for a one-item board; they must not change.
+        self.brief()
+        self.assertEqual(self.calls, self.expected_calls())
+
+    def test_budget_thirty_items_all_with_gates(self):
+        self.items = 30
+        for n in range(1, 31):
+            state.update_item(f"o--r--{n}", questions=["q"], rejects=2, machine=[{"text": "m", "at": "T"}])
+        result = self.brief()
+        self.assertEqual(len(result["gates"]), 30 * 4)  # spec-approval, question, refusal, machine
+        self.assertEqual(self.calls, self.expected_calls())
+
+
+MACHINE_HANDOFF = GOOD_HANDOFF.replace("- o/r#1 merge: PR #7 green", "- o/r#1 machine: install on the laptop")
+
+
+class HandoffGatesTest(CliTestCase):
+    """Spec 006, E6: brief cross-checks the handoff's machine gates with the item files."""
+
+    def setUp(self):
+        CliTestCase.setUp(self)
+        (self.home / "handoff.md").write_text(MACHINE_HANDOFF)
+        (self.home / "log.md").write_text("# lead log\n\n- 2026-12-05T09:00:00+00:00 handoff written by lead-a\n")
+
+    def machine_notes(self):
+        code, out, err = self.run_cli()
+        self.assertEqual(code, 0, err)
+        return [n for n in json.loads(out)["notes"] if "machine gate" in n]
+
+    def test_unrecorded_machine_gate_is_noted(self):
+        notes = self.machine_notes()
+        self.assertEqual(len(notes), 1)
+        self.assertIn("o/r#1", notes[0])
+
+    def test_control_recorded_machine_gate_is_not_noted(self):
+        state.update_item("o--r--1", machine=[{"text": "install on the laptop", "at": "T"}])
+        self.assertEqual(self.machine_notes(), [])
 
 
 if __name__ == "__main__":

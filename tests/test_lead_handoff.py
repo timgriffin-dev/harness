@@ -3,6 +3,9 @@
 Spec 004, evals E1 to E4: the handoff a lead writes at `wrap` is checked before
 it is written, written safely, and whether it is unread is worked out from
 `log.md` lines alone.
+
+Spec 006, eval E6 (HandoffGatesTest): gates brief.py works out are refused in
+the handoff; machine gates are still written.
 """
 
 import contextlib
@@ -307,6 +310,27 @@ class CliTest(HandoffTestCase):
     def test_exit_codes(self):
         self.assertEqual(self.run_cli("write", self.draft(GOOD)), 0)
         self.assertEqual(self.run_cli("write", self.draft("# Handoff\n")), 1)
+
+
+class HandoffGatesTest(HandoffTestCase):
+    """Spec 006, E6: gates brief.py works out stay out of the handoff; machine gates stay in."""
+
+    MACHINE = GOOD.replace("- o/r#7 merge: PR #9 is green in Review, waiting on Tim's word\n"
+                           "- o/s#3 spec-approval: spec 004 with proposed risk ratings\n",
+                           "- o/r#7 machine: install the plugin on the laptop\n")
+
+    def test_computed_kinds_are_refused_with_the_fixed_reason(self):
+        for kind in ("spec-approval", "merge", "question", "refusal"):
+            with self.subTest(kind=kind):
+                text = self.MACHINE.replace("- o/r#7 machine:", f"- o/r#7 {kind}:")
+                self.assertEqual(self.run_cli("write", self.draft(text)), 1)
+                reasons = " ".join(self.result()["reasons"])
+                self.assertIn(f"brief.py works out {kind} gates; leave them out of the handoff", reasons)
+                self.assertFalse(self.handoff_file().exists())
+
+    def test_control_machine_gates_are_written(self):
+        self.assertEqual(self.run_cli("write", self.draft(self.MACHINE)), 0, self.out + self.err)
+        self.assertEqual(self.handoff_file().read_text(), self.MACHINE)
 
 
 if __name__ == "__main__":
