@@ -32,8 +32,8 @@ GOOD = """# Handoff
 - o/r#12 build, session local_abc: check its report with report.py; expect a PR with green CI
 
 ## Open gates
-- o/r#7 merge: PR #9 is green in Review, waiting on Tim's word
-- o/s#3 spec-approval: spec 004 with proposed risk ratings
+- o/r#7 machine: install the plugin on the laptop, waiting on Tim's word
+- o/s#3 machine: sign in to gh on the desktop
 
 ## Decisions owed
 - none
@@ -139,10 +139,10 @@ class RefuseTest(HandoffTestCase):
         "empty section": GOOD.replace("## Decisions owed\n- none\n", "## Decisions owed\n"),
         "secret": GOOD.replace("- none\n\n## Next", f"- token {FAKE_TOKEN}\n\n## Next"),
         "session without item": GOOD.replace("- o/r#12 build, session", "- build, session"),
-        "gate without item": GOOD.replace("- o/r#7 merge:", "- merge:"),
-        "gate of unknown kind": GOOD.replace("- o/r#7 merge:", "- o/r#7 vibes:"),
-        "secret as gate kind": GOOD.replace("- o/r#7 merge:", f"- o/r#7 {FAKE_TOKEN}:"),
-        "indented gate without item": GOOD.replace("waiting on Tim's word\n", "waiting on Tim's word\n  - merge: and another\n"),
+        "gate without item": GOOD.replace("- o/r#7 machine:", "- machine:"),
+        "gate of unknown kind": GOOD.replace("- o/r#7 machine:", "- o/r#7 vibes:"),
+        "secret as gate kind": GOOD.replace("- o/r#7 machine:", f"- o/r#7 {FAKE_TOKEN}:"),
+        "indented gate without item": GOOD.replace("waiting on Tim's word\n", "waiting on Tim's word\n  - machine: and another\n"),
         "indented session without item": GOOD.replace("green CI\n", "green CI\n    - build, session local_def\n"),
     }
 
@@ -315,9 +315,7 @@ class CliTest(HandoffTestCase):
 class HandoffGatesTest(HandoffTestCase):
     """Spec 006, E6: gates brief.py works out stay out of the handoff; machine gates stay in."""
 
-    MACHINE = GOOD.replace("- o/r#7 merge: PR #9 is green in Review, waiting on Tim's word\n"
-                           "- o/s#3 spec-approval: spec 004 with proposed risk ratings\n",
-                           "- o/r#7 machine: install the plugin on the laptop\n")
+    MACHINE = GOOD  # since spec 006, GOOD's open gates are machine gates only
 
     def test_computed_kinds_are_refused_with_the_fixed_reason(self):
         for kind in ("spec-approval", "merge", "question", "refusal"):

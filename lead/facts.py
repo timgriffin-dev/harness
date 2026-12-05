@@ -13,7 +13,7 @@ Output (stdout), one entry per board item, in board order:
      "items": [{"kind": "issue" | "draft", "repo": "owner/name" | null,
                 "number": 12 | null, "title": "...", "url": "..." | null,
                 "stage": "Build" | null, "labels": [...], "state": "OPEN" | "CLOSED" | null,
-                "pr": null | {"number", "url", "state", "draft", "branch",
+                "pr": null | {"number", "url", "state", "draft", "branch", "head",
                               "ci": "pass" | "fail" | "pending" | "none"}}]}
 
 Exit codes: 0 on success; 2 when the board is empty, unreadable or only partly
@@ -32,7 +32,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-PR_FIELDS = "number,title,url,state,isDraft,headRefName,closingIssuesReferences,statusCheckRollup"
+PR_FIELDS = "number,title,url,state,isDraft,headRefName,headRefOid,closingIssuesReferences,statusCheckRollup"
 ITEM_LIMIT = 500
 PR_LIMIT = 200
 
@@ -113,6 +113,7 @@ def pick_pr(prs: list[dict], number: int) -> dict | None:
         "state": chosen.get("state"),
         "draft": bool(chosen.get("isDraft")),
         "branch": chosen.get("headRefName"),
+        "head": chosen.get("headRefOid"),
         "ci": ci_result(chosen.get("statusCheckRollup")),
     }
 

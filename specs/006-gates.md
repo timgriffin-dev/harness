@@ -1,7 +1,7 @@
 # 006: Gates: brief.py lists Tim's gates; only those reach him
 
 **Status:** approved (Tim, 2026-12-05, in the spec session: "approved, medium and medium, lean yes on both")
-**Progress:** 3 of 5 phases done
+**Progress:** 4 of 5 phases done
 **Risk** (set by a person, not the agent). Set by Tim, 2026-12-05:
 - How bad if it's wrong? **medium**. Nothing here merges or writes to GitHub, and a missed `merge` gate only delays a merge. But a wrongly closed `spec-approval` gate lets lead start a build Tim never approved, and a dropped `refusal` or `machine` gate stalls an item silently.
 - How likely are the evals to miss a mistake? **medium**. Working out gates is pure code over facts and item files, covered by unit tests with controls. Whether lead puts only gates to Tim, phrased the agreed way, and whether step sessions record answers honestly, is only checked by real use (E10).

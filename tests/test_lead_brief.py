@@ -37,8 +37,8 @@ def item(number, stage="Idea", state="OPEN", pr=None, labels=(), title=None):
             "state": state, "pr": pr}
 
 
-def pr(number=7, state="OPEN", ci="pass"):
-    return {"number": number, "url": "u", "state": state, "draft": False, "branch": "b", "ci": ci}
+def pr(number=7, state="OPEN", ci="pass", head="abc1234def5678"):
+    return {"number": number, "url": "u", "state": state, "draft": False, "branch": "b", "ci": ci, "head": head}
 
 
 def facts(*items, at="2026-12-04T10:00:00+00:00"):
@@ -89,9 +89,10 @@ class AttentionTest(unittest.TestCase):
     def attention(self, *items):
         return brief.build(facts(*items), None)["attention"]
 
-    def test_green_pr_in_review_waits_for_a_merge_word(self):
+    def test_green_pr_in_review_without_a_clean_review_is_flagged(self):
+        # Spec 006: the old "merge on your word" line is now a merge gate.
         self.assertEqual(self.attention(item(1, "Review", pr=pr())),
-                         ["o/r#1: PR #7 is green and in Review; merge on your word"])
+                         ["o/r#1: PR #7 is green but has no clean review of abc1234"])
 
     def test_red_ci_on_an_open_pr(self):
         self.assertEqual(self.attention(item(1, "Build", pr=pr(ci="fail"))), ["o/r#1: CI is red on PR #7"])
@@ -168,7 +169,7 @@ GOOD_HANDOFF = """## Sessions in flight
 - none
 
 ## Open gates
-- o/r#1 merge: PR #7 green
+- o/r#1 machine: install on the laptop
 
 ## Decisions owed
 - none
@@ -182,7 +183,7 @@ GOOD_HANDOFF = """## Sessions in flight
 ## Next action
 - none
 """
-HANDOFF = "# Handoff\n\n## Open gates\n- o/r#1 merge: PR #7 green\n"
+HANDOFF = "# Handoff\n\n## Open gates\n- o/r#1 machine: install on the laptop\n"
 NORMS = "# Norms\n\n- Only gates reach Tim.\n"
 
 
@@ -419,7 +420,7 @@ class GatesTest(CliTestCase):
         self.assertEqual(self.calls, self.expected_calls())
 
 
-MACHINE_HANDOFF = GOOD_HANDOFF.replace("- o/r#1 merge: PR #7 green", "- o/r#1 machine: install on the laptop")
+MACHINE_HANDOFF = GOOD_HANDOFF  # since spec 006, its only open gate is a machine gate
 
 
 class HandoffGatesTest(CliTestCase):
