@@ -40,7 +40,15 @@ lead never believes a report on its own word. This script checks it:
   don't make it a reject: lead routes them back to a build.
 
 Usage:
-    report.py check FILE    (or - for stdin)
+    report.py check [--record] FILE    (or - for stdin)
+
+`answered` is optional too: answers Tim gave in that step session,
+`[{"kind": "spec-approval" | "question" | "machine", "said", "at"}]`, with
+`impact` and `miss` on a spec-approval. A merge or refusal answer is a reject:
+a merge is answered only in the lead chat with "merge #N".
+
+With `--record`, the verdict is written to the item file (see `record`). Without
+it, nothing is written.
 
 Prints {"verdict": "accept" | "reject" | "wait", "reasons": [...], "report": {...}}.
 Exit codes: 0 accept, 1 reject, 3 wait (CI still running), 2 no readable report.
@@ -59,13 +67,21 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facts  # noqa: E402
+import gates  # noqa: E402
+import state  # noqa: E402
 
 STEPS = {"spec", "build", "review", "ship"}
 RESULTS = {"done", "blocked", "needs-decision"}
 NEEDS_GREEN_CI = {"build", "review", "ship"}
 OWN_BRANCH = {"spec", "build"}
 FIELDS = {"item", "step", "result", "branch", "pr", "evals", "summary", "questions"}
-OPTIONAL = {"followups", "findings"}
+OPTIONAL = {"followups", "findings", "answered"}
+ANSWER_KINDS = {"spec-approval", "question", "machine"}
+NEVER_ANSWERED = {"merge", "refusal"}
+ANSWER_KEYS = {"kind", "said", "at"}
+RATINGS = {"impact", "miss"}
+NOT_A_MERGE = ("a merge is answered only in the lead chat with 'merge #N';"
+               " a relayed or in-session approval is never a merge answer")
 FOLLOWUP_KEYS = {"repo", "title", "why"}
 FINDINGS_KEYS = {"must_fix", "nits", "commit"}
 REPO = re.compile(r"^[\w.-]+/[\w.-]+$")
@@ -102,6 +118,23 @@ def valid_findings(value: Any) -> bool:
     return (isinstance(value, dict) and set(value) == FINDINGS_KEYS
             and is_count(value["must_fix"]) and is_count(value["nits"])
             and isinstance(value["commit"], str))
+
+
+def valid_answered(value: Any) -> bool:
+    """[{"kind", "said", "at"}], plus "impact" and "miss" on a spec-approval only."""
+    if not isinstance(value, list):
+        return False
+    for entry in value:
+        if not isinstance(entry, dict) or entry.get("kind") not in ANSWER_KINDS | NEVER_ANSWERED:
+            return False
+        keys = ANSWER_KEYS | RATINGS if entry["kind"] == "spec-approval" else ANSWER_KEYS
+        if set(entry) != keys:
+            return False
+        if not all(isinstance(entry[k], str) and entry[k].strip() for k in ("said", "at")):
+            return False
+        if entry["kind"] == "spec-approval" and not (entry["impact"] in gates.IMPACT and entry["miss"] in gates.MISS):
+            return False
+    return True
 
 
 def parse_report(text: str) -> dict:
@@ -147,6 +180,9 @@ def parse_report(text: str) -> dict:
             problems.append("only a review reports findings")
         elif not valid_findings(rep["findings"]):
             problems.append('findings must be {"must_fix": N, "nits": N, "commit": "<sha>"} with whole numbers')
+    if "answered" in rep and not valid_answered(rep["answered"]):
+        problems.append('answered must be a list of {"kind", "said", "at"} (kind spec-approval, question or'
+                        ' machine), with "impact" and "miss" ratings on a spec-approval only')
     if problems:
         raise ReportError("; ".join(problems))
     return rep
@@ -215,6 +251,12 @@ def check_report(rep: dict, gh: Gh = facts.run_gh) -> dict:
             reasons.append(f"a {rep['step']} works on a branch of its own, but {rep['branch']!r}"
                            f" is {repo}'s default branch")
 
+    for entry in rep.get("answered") or []:
+        if entry["kind"] in NEVER_ANSWERED:
+            reasons.append(f"answered holds a {entry['kind']} answer: {NOT_A_MERGE}")
+        if state.secret_lines(entry["said"]):
+            reasons.append(f"an answered {entry['kind']} looks like it holds a secret; leave it out")
+
     if done and rep["step"] == "review" and "findings" not in rep:
         reasons.append("a done review needs findings: must_fix, nits and the commit it reviewed")
 
@@ -231,6 +273,52 @@ def check_report(rep: dict, gh: Gh = facts.run_gh) -> dict:
     return {"verdict": verdict, "reasons": reasons, "report": rep}
 
 
+def record(result: dict) -> list[str]:
+    """Write a checked report's verdict to its item file; one line per change.
+
+    Every verdict sets last_report. A reject counts up `rejects` (two in a row
+    is a refusal gate) and an accept resets it; a wait leaves it alone. Only an
+    accept records questions, a review's findings and Tim's answers.
+    """
+    rep, verdict = result["report"], result["verdict"]
+    repo, number = ITEM.match(rep["item"]).groups()
+    key = state.item_id(repo, int(number))
+    fields = state.read_item(key)["fields"]
+    changes: dict = {"repo": repo, "number": int(number), "last_report": verdict}
+    lines = [f"last_report {verdict}"]
+    if verdict == "reject":
+        changes["rejects"] = (fields.get("rejects") or 0) + 1
+        lines.append(f"rejects {changes['rejects']}")
+    elif verdict == "accept":
+        changes["rejects"] = 0
+        where = f"{rep['step']} session"
+        answers = []
+        for entry in rep.get("answered") or []:
+            said = " ".join(entry["said"].split())
+            if entry["kind"] == "spec-approval":
+                changes["approval"] = {"said": said, "at": entry["at"], "where": where,
+                                       "impact": entry["impact"], "miss": entry["miss"]}
+            elif entry["kind"] == "machine":
+                changes["machine"] = []
+            answers.append(f"{entry['kind']} answered in {where}: {said}")
+        # The report's questions replace the old ones (answered or not).
+        changes["questions"] = list(rep["questions"])
+        if rep["questions"] or fields.get("questions"):
+            lines.append(f"questions {len(rep['questions'])}")
+        findings = rep.get("findings")
+        if rep["step"] == "review" and findings:
+            changes["review"] = {"commit": findings["commit"], "must_fix": findings["must_fix"],
+                                 "nits": findings["nits"]}
+            lines.append(f"review of {findings['commit']}: {findings['must_fix']} must-fix, {findings['nits']} nits")
+        lines += answers
+    state.update_item(key, **changes)
+    state.add_log(key, f"report from {rep['step']}: {verdict}")
+    for line in lines:
+        if " answered in " in line:
+            state.add_log(key, line)
+    return lines
+
+
 EXIT = {"accept": 0, "reject": 1, "wait": 3}
 
 
@@ -238,6 +326,8 @@ def main(argv: list[str] | None = None, gh: Gh = facts.run_gh, stdin=None) -> in
     parser = argparse.ArgumentParser(description="Check a step's lead-report against GitHub")
     sub = parser.add_subparsers(dest="command", required=True)
     check = sub.add_parser("check")
+    check.add_argument("--record", action="store_true",
+                       help="write the verdict, questions, findings and Tim's answers to the item file")
     check.add_argument("file", help="file holding the session's last message, or - for stdin")
     args = parser.parse_args(argv)
     try:
@@ -247,6 +337,12 @@ def main(argv: list[str] | None = None, gh: Gh = facts.run_gh, stdin=None) -> in
         print(f"report: {exc}", file=sys.stderr)
         return 2
     result = check_report(rep, gh=gh)
+    if args.record:
+        try:
+            result["recorded"] = record(result)
+        except state.StateError as exc:
+            print(f"report: {exc}", file=sys.stderr)
+            return 2
     print(json.dumps(result, indent=2))
     return EXIT[result["verdict"]]
 
