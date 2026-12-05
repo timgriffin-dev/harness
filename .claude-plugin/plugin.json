@@ -1,0 +1,12 @@
+{
+  "name": "harness",
+  "description": "Specs, agent loops and evals for building software with AI: the lead skill that runs the work board, and an evals skill that runs a project's evals/evals.toml.",
+  "author": {
+    "name": "Tim Griffin",
+    "url": "https://github.com/timgriffin-dev"
+  },
+  "homepage": "https://github.com/timgriffin-dev/harness",
+  "repository": "https://github.com/timgriffin-dev/harness",
+  "license": "MIT",
+  "keywords": ["evals", "specs", "agents", "workflow"]
+}

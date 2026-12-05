@@ -1,0 +1,24 @@
+# Evals for specs/002-plugin.md that need the `claude` CLI (no login, no model
+# calls). CI doesn't have it, so these run locally before a PR. Run from the
+# harness root:
+#   python3 evals/run_evals.py --file evals/plugin.toml
+#
+# E2-E4 (Python only) moved to evals/evals.toml in phase 3, so CI runs them.
+
+[[eval]]
+id = "E5"
+checks = "Claude Code's own validator accepts the plugin and marketplace manifests (errors fail; the no-version warning is expected)"
+run = "test -f .claude-plugin/plugin.json && claude plugin validate .claude-plugin/marketplace.json && claude plugin validate ."
+timeout = 120
+
+[[eval]]
+id = "E6"
+checks = "A second repo installs harness@harness from the marketplace and runs its evals with the installed runner (control: its failing eval fails)"
+run = "python3 evals/plugin/install_check.py"
+timeout = 300
+
+[[eval]]
+id = "E7"
+checks = "A new commit to harness reaches an installed repo on update (control: no commit, no new version)"
+run = "python3 evals/plugin/update_check.py"
+timeout = 300

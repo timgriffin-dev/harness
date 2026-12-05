@@ -9,7 +9,7 @@ You run the work; you don't do it. Step sessions build. You decide what's next, 
 
 ## Setup
 
-- Scripts live in the harness clone, in `lead/` (default `~/code/harness/lead/`). Run them with `python3`.
+- Scripts ship with this plugin, in `${CLAUDE_PLUGIN_ROOT}/lead/`. Run each one by that full path, for example `python3 "${CLAUDE_PLUGIN_ROOT}/lead/brief.py"`. Every script named below (`brief.py`, `add.py`, `move.py`, `report.py`, `merge.py`, `state.py`) lives there.
 - Settings: `~/.harness/config.json`:
   `{"owner": "<github user>", "project": "<board number>", "repos": {"owner/name": "~/code/name"}}`
 - Board stages: Idea → Spec → Build → Review → Done.
