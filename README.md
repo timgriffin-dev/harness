@@ -29,6 +29,7 @@ You get:
 
 - `/harness:evals [--only E1 E2] [--baseline]`: runs the current project's `evals/evals.toml` with harness's runner.
 - `/harness:lead`: the lead skill (it also starts on "brief", "go #N" and "wrap").
+- `/harness:spec owner/repo#N`, `/harness:build owner/repo#N`, `/harness:review owner/repo#N [recheck]`: the step skills lead's sessions run. Each holds its step's procedure, rules, how it counts evals, and the `lead-report` block it ends with.
 
 **Updating.** The plugin has no version number: every commit on `main` is a new version. Turn on auto-update for the `harness` marketplace in `/plugin` (Marketplaces tab) to get each merge automatically, or update by hand:
 
