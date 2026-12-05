@@ -24,8 +24,9 @@ A draft is refused (and nothing written) unless:
 - it is at most 80 lines;
 - every bullet under Sessions in flight and Open gates, indented ones too
   (other than `- none`, any case), starts with an item reference, `owner/repo#N`;
-- every open gate names its kind: `- owner/repo#N <kind>: <one line>`, kind one
-  of spec-approval, merge, question, refusal, machine;
+- every open gate names its kind: `- owner/repo#N <kind>: <one line>`, and the
+  kind is `machine`: brief.py works out spec-approval, merge, question and
+  refusal gates from facts and item files (spec 006), so those are refused;
 - no line looks like a secret.
 Reasons name sections, line numbers and fixed wording; never text from the draft.
 
@@ -54,6 +55,8 @@ import state  # noqa: E402
 SECTIONS = ["Sessions in flight", "Open gates", "Decisions owed", "What Tim said today", "Warnings", "Next action"]
 MAX_LINES = 80
 GATE_KINDS = ("spec-approval", "merge", "question", "refusal", "machine")
+# brief.py works these out from facts and item files (spec 006); only machine gates stay here.
+COMPUTED_KINDS = ("spec-approval", "merge", "question", "refusal")
 WRITTEN, READ = "handoff written", "handoff read"
 WRITTEN_LINE = re.compile(r"^handoff written(?: by (\S+))?$")
 SESSION_VAR = "CLAUDE_CODE_SESSION_ID"
@@ -117,6 +120,9 @@ def check(text: str) -> list[str]:
                 if not gate or gate.group(1) not in GATE_KINDS:
                     reasons.append(f"line {number}, an open gate, doesn't name a known kind; write "
                                    f"'- owner/repo#N <kind>: <one line>' with kind one of {', '.join(GATE_KINDS)}")
+                elif gate.group(1) in COMPUTED_KINDS:
+                    reasons.append(f"line {number}: brief.py works out {gate.group(1)} gates;"
+                                   " leave them out of the handoff")
     for number in state.secret_lines(text):
         reasons.append(f"line {number} looks like it holds a secret; remove it")
     return reasons

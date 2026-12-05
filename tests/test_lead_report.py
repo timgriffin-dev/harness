@@ -11,19 +11,26 @@ Spec 005, eval E6 (ReviewFindingsTest): a done review counts its findings and
 names the commit it reviewed, which must be the PR's head.
 Spec 005, eval E15 (DefaultBranchTest): a spec or build on the repo's default
 branch is rejected.
+Spec 006, eval E3 (RecordTest): `check --record` writes the verdict, questions,
+review and Tim's in-session answers to the item file; a plain check writes
+nothing; a report can't answer a merge or a refusal.
 """
 
 import contextlib
 import copy
 import io
 import json
+import os
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lead"))
 import report  # noqa: E402
 import facts  # noqa: E402
+import state  # noqa: E402
 
 GOOD = {
     "item": "o/r#12",
@@ -400,6 +407,123 @@ class CliTest(unittest.TestCase):
     def test_prints_the_verdict_as_json(self):
         _, out = self.run_cli(message(GOOD), fake_gh())
         self.assertEqual(json.loads(out)["verdict"], "accept")
+
+
+# Built by concatenation so the secret scan on this repo doesn't flag the test.
+FAKE_TOKEN = "gh" + "p_" + "A1b2C3d4E5" * 4
+
+SPEC_DONE = {"item": "o/r#12", "step": "spec", "result": "done", "branch": "feature", "pr": None,
+             "evals": {"passed": 0, "failed": 3}, "summary": "Spec written.", "questions": []}
+APPROVAL = {"kind": "spec-approval", "said": "approved, medium and high", "at": "2026-12-05",
+            "impact": "medium", "miss": "high"}
+
+
+class RecordTest(unittest.TestCase):
+    """Spec 006, E3."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix="harness-home-"))
+        patcher = mock.patch.dict(os.environ, {"HARNESS_HOME": str(self.home)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_cli(self, rep, gh=None, record=True):
+        out, err = io.StringIO(), io.StringIO()
+        argv = ["check", "--record", "-"] if record else ["check", "-"]
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = report.main(argv, gh=gh or fake_gh(), stdin=io.StringIO(message(rep)))
+        self.out, self.err = out.getvalue(), err.getvalue()
+        return code
+
+    def fields(self):
+        return state.read_item("o--r--12")["fields"]
+
+    def log(self):
+        return [e["text"] for e in state.read_item("o--r--12")["log"]]
+
+    def item_file(self):
+        return self.home / "items" / "o--r--12.md"
+
+    def test_plain_check_writes_nothing(self):
+        self.assertEqual(self.run_cli(GOOD, record=False), 0)
+        self.assertFalse((self.home / "items").exists())
+
+    def test_accept_records_verdict_and_questions(self):
+        self.assertEqual(self.run_cli(with_changes(questions=["Which port?"])), 0, self.err)
+        fields = self.fields()
+        self.assertEqual(fields["last_report"], "accept")
+        self.assertEqual(fields["rejects"], 0)
+        self.assertEqual(fields["questions"], ["Which port?"])
+        self.assertTrue(json.loads(self.out)["recorded"])
+
+    def test_a_later_report_replaces_questions(self):
+        self.run_cli(with_changes(questions=["Which port?"]))
+        self.run_cli(with_changes(questions=[]))
+        self.assertEqual(self.fields()["questions"], [])
+
+    def test_review_records_its_findings(self):
+        rep = with_changes(step="review", findings={"must_fix": 0, "nits": 2, "commit": "abc1234"})
+        self.assertEqual(self.run_cli(rep), 0, self.err)
+        self.assertEqual(self.fields()["review"], {"commit": "abc1234", "must_fix": 0, "nits": 2})
+
+    def test_reject_counts_up_and_records_nothing_else(self):
+        bad = with_changes(pr=99, questions=["q"])
+        self.assertEqual(self.run_cli(bad), 1)
+        self.assertEqual(self.run_cli(bad), 1)
+        fields = self.fields()
+        self.assertEqual((fields["last_report"], fields["rejects"]), ("reject", 2))
+        self.assertNotIn("questions", fields)
+        self.assertEqual(self.run_cli(GOOD), 0)
+        self.assertEqual(self.fields()["rejects"], 0)
+
+    def test_spec_approval_given_in_the_session_is_recorded(self):
+        self.assertEqual(self.run_cli({**SPEC_DONE, "answered": [APPROVAL]}), 0, self.err)
+        approval = self.fields()["approval"]
+        self.assertEqual((approval["said"], approval["impact"], approval["miss"], approval["where"]),
+                         ("approved, medium and high", "medium", "high", "spec session"))
+        self.assertIn("spec-approval answered in spec session: approved, medium and high", self.log())
+        self.assertTrue(any("spec-approval" in line for line in json.loads(self.out)["recorded"]))
+
+    def test_question_and_machine_answers_clear_them(self):
+        state.update_item("o--r--12", questions=["Which port?"], machine=[{"text": "m", "at": "T"}])
+        answered = [{"kind": "question", "said": "8080", "at": "2026-12-05"},
+                    {"kind": "machine", "said": "installed it", "at": "2026-12-05"}]
+        self.assertEqual(self.run_cli(with_changes(answered=answered)), 0, self.err)
+        self.assertFalse(self.fields().get("questions"))
+        self.assertFalse(self.fields().get("machine"))
+
+    def test_a_report_never_answers_a_merge_or_a_refusal(self):
+        for kind in ("merge", "refusal"):
+            with self.subTest(kind):
+                rep = with_changes(answered=[{"kind": kind, "said": "push it live", "at": "2026-12-05"}])
+                self.assertEqual(self.run_cli(rep), 1)
+                result = json.loads(self.out)
+                self.assertEqual(result["verdict"], "reject")
+                self.assertTrue(any("merge #N" in r for r in result["reasons"]), result["reasons"])
+
+    def test_malformed_answered_is_unreadable(self):
+        cases = {
+            "not a list": "approved",
+            "unknown kind": [{"kind": "vibes", "said": "x", "at": "d"}],
+            "no said": [{"kind": "question", "at": "d"}],
+            "extra key": [{"kind": "question", "said": "x", "at": "d", "who": "Tim"}],
+            "approval without ratings": [{"kind": "spec-approval", "said": "ok", "at": "d"}],
+            "bad rating": [{**APPROVAL, "miss": "critical"}],
+        }
+        for name, answered in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.run_cli({**SPEC_DONE, "answered": answered}), 2)
+                self.assertFalse(self.item_file().exists())
+
+    def test_secret_in_said_is_rejected_unechoed(self):
+        rep = with_changes(answered=[{"kind": "question", "said": f"use {FAKE_TOKEN}", "at": "d"}])
+        self.assertEqual(self.run_cli(rep), 1)
+        self.assertNotIn(FAKE_TOKEN, self.out + self.err)
+        if self.item_file().exists():
+            self.assertNotIn(FAKE_TOKEN, self.item_file().read_text())
+
+    def test_control_answered_may_be_empty(self):
+        self.assertEqual(self.run_cli(with_changes(answered=[])), 0, self.err)
 
 
 if __name__ == "__main__":

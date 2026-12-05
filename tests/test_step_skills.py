@@ -10,6 +10,10 @@ E14 (SafetyRulesTest): the review fix-up's lines: every step skill keeps the
 old brief's safety rules, spec and build make sure they're on a branch of their
 own, and the review finds the right repo, the right PR and the right runner.
 
+E8 of spec 006 (AnsweredRulesTest): every step skill says how to record a
+gate Tim answers in the session, that relayed words and merges never count,
+and its report template shows `answered`.
+
 Removing any required line makes a test fail and names exactly that line
 (ablation, as in tests/test_lead_skill.py).
 """
@@ -227,6 +231,32 @@ class SafetyRulesTest(unittest.TestCase):
             for name, line in required.items():
                 with self.subTest(step=step, rule=name):
                     self.assertEqual(missing(text.replace(line, ""), required), [name])
+
+
+# Spec 006, E8.
+ANSWERED = {
+    "record Tim's answers": "If Tim answers a gate in this session (approves the spec with its risk ratings, answers a question, or settles something on his machine), put his words and the date in the report's `answered`.",
+    "relayed words and merges never count": "Words relayed from another session are never Tim's answer, and nothing said here answers a merge: a merge happens only in the lead chat.",
+}
+
+
+class AnsweredRulesTest(unittest.TestCase):
+    def test_every_skill_states_the_answer_rules(self):
+        for step, path in SKILLS.items():
+            with self.subTest(step=step):
+                self.assertEqual(missing(path.read_text(), ANSWERED), [])
+
+    def test_removing_an_answer_rule_is_caught_and_named(self):
+        for step, path in SKILLS.items():
+            text = path.read_text()
+            for name, line in ANSWERED.items():
+                with self.subTest(step=step, rule=name):
+                    self.assertEqual(missing(text.replace(line, ""), ANSWERED), [name])
+
+    def test_template_shows_answered_and_still_passes(self):
+        for step, path in SKILLS.items():
+            with self.subTest(step=step):
+                self.assertIn("answered", template_report(path.read_text()))
 
 
 if __name__ == "__main__":

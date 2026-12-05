@@ -27,6 +27,9 @@ Usage:
     state.py set ID field=value [field=value ...]
     state.py log ID "what happened"
 
+`set` refuses the gate fields (approval, questions, review, refusal, rejects,
+machine): only gates.py, report.py --record, move.py and merge.py write them.
+
 Exit codes: 0 on success, 2 on a refused or unreadable item.
 
 Standard library only.
@@ -43,7 +46,11 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
-FIELDS = {"repo", "number", "title", "stage", "step", "spec", "branch", "pr", "session", "last_report", "updated_at"}
+FIELDS = {"repo", "number", "title", "stage", "step", "spec", "branch", "pr", "session", "last_report", "updated_at",
+          "approval", "questions", "review", "refusal", "rejects", "machine"}
+# Gate fields (spec 006): written only by gates.py, report.py --record, move.py
+# and merge.py, never by `state.py set`, so no gate opens or closes unrecorded.
+GATE_FIELDS = {"approval", "questions", "review", "refusal", "rejects", "machine"}
 ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$")
 FIELDS_BLOCK = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
 LOG_LINE = re.compile(r"^- (\S+) (.*)$")
@@ -246,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
                 key, sep, value = pair.partition("=")
                 if not sep:
                     raise StateError(f"expected field=value, got {pair!r}")
+                if key in GATE_FIELDS:
+                    raise StateError(f"{key} is a gate field; record it with gates.py or report.py --record")
                 changes[key] = parse_value(value)
             update_item(args.id, **changes)
         elif args.command == "log":

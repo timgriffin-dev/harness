@@ -9,14 +9,17 @@ lead's handoff while it is unread. Then reads the board fresh from GitHub
      "handoff": {"written_at": "...", "text": "..."} | null,   (only while unread)
      "since": "<time of last saved brief>" | null,
      "changes": ["o/r#12 moved Spec → Build", ...],
-     "attention": ["o/r#12: PR #7 is green and in Review; merge on your word", ...],
+     "attention": ["o/r#12: CI is red on PR #7", ...],
+     "gates": [{"item": "o/r#12", "kind": "merge", "detail": "..."}, ...],  (see gates.py)
      "facts": {...the full facts.py output...},
      "projects": ["owner/repo", ...],     (config repos with a project file; read with project.py show)
      "notes": ["no norms.md at <path>; Tim writes it"]}
 
-The model writes the brief itself from this: the decisions Tim needs to make,
+The model writes the brief itself from this: the gates Tim needs to answer,
 with a recommendation each, and what lead plans to start. This script only
-supplies facts, so the brief never relies on memory.
+supplies facts, so the brief never relies on memory. `gates` comes from
+gates.compute over the facts and the item files of board items, which are
+local: no gh calls beyond the board read and one PR and one issue list per repo.
 
 Settings come from `$HARNESS_HOME/config.json` (default `~/.harness/`):
     {"owner": "github-user", "project": "2"}
@@ -41,12 +44,14 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facts  # noqa: E402
+import gates  # noqa: E402
 import handoff  # noqa: E402
 import state  # noqa: E402
 
@@ -84,7 +89,9 @@ def changes(current: dict, previous: dict) -> list[str]:
     return out
 
 
-def attention(current: dict) -> list[str]:
+def attention(current: dict, fields_by_item: dict | None = None) -> list[str]:
+    """lead's own work. A green PR in Review with a clean review of its head is a merge gate, not a line here."""
+    fields_by_item = fields_by_item or {}
     out = []
     for item in current.get("items", []):
         k, stage, pr = key(item), item.get("stage"), item.get("pr")
@@ -93,20 +100,49 @@ def attention(current: dict) -> list[str]:
         if pr and pr.get("state") == "OPEN":
             if pr.get("ci") == "fail":
                 out.append(f"{k}: CI is red on PR #{pr['number']}")
-            elif pr.get("ci") == "pass" and stage == "Review":
-                out.append(f"{k}: PR #{pr['number']} is green and in Review; merge on your word")
+            elif (pr.get("ci") == "pass" and stage == "Review"
+                  and not gates.clean_review_of(fields_by_item.get(k) or {}, pr.get("head"))):
+                head = (pr.get("head") or "")[:7] or "its head"
+                out.append(f"{k}: PR #{pr['number']} is green but has no clean review of {head}")
         if item.get("state") == "CLOSED" and stage not in (None, "Done"):
             out.append(f"{k}: issue is closed but the item is in {stage}")
     return out
 
 
-def build(current: dict, previous: dict | None) -> dict:
+def build(current: dict, previous: dict | None, fields_by_item: dict | None = None) -> dict:
+    fields_by_item = fields_by_item or {}
     return {
         "since": previous.get("fetched_at") if previous else None,
         "changes": changes(current, previous) if previous else [],
-        "attention": attention(current),
+        "attention": attention(current, fields_by_item),
+        "gates": gates.compute(current, fields_by_item),
         "facts": current,
     }
+
+
+def board_fields(current: dict) -> dict:
+    """Item-file fields for each board item, keyed `owner/repo#N`. Local files only."""
+    out = {}
+    for item in current.get("items", []):
+        if item.get("repo") and item.get("number") is not None:
+            out[key(item)] = state.read_item(state.item_id(item["repo"], item["number"]))["fields"]
+    return out
+
+
+HANDOFF_GATE = re.compile(r"^- ([\w.-]+/[\w.-]+#\d+) machine:")
+
+
+def handoff_gate_notes(unread: dict | None, fields_by_item: dict) -> list[str]:
+    """A note for each machine gate the unread handoff lists that no item file records."""
+    if not unread:
+        return []
+    notes = []
+    for _, bullet in handoff.bullets_by_section(unread["text"]).get("Open gates", []):
+        found = HANDOFF_GATE.match(bullet)
+        if found and not (fields_by_item.get(found.group(1)) or {}).get("machine"):
+            notes.append(f"handoff lists a machine gate for {found.group(1)} that no item file records;"
+                         " record it with gates.py open or drop it")
+    return notes
 
 
 def norms_path() -> Path:
@@ -151,7 +187,9 @@ def main(argv: list[str] | None = None, gh: Gh = facts.run_gh) -> int:
         path = snapshot_path()
         previous = json.loads(path.read_text()) if path.exists() else None
         head, projects, notes = lead_state(config)
-        result = {**head, **build(current, previous), "projects": projects, "notes": notes}
+        fields_by_item = board_fields(current)
+        notes += handoff_gate_notes(head["handoff"], fields_by_item)
+        result = {**head, **build(current, previous, fields_by_item), "projects": projects, "notes": notes}
         if args.save:
             state.write_atomic(path, json.dumps(current, indent=2))
             if result["handoff"] is not None:

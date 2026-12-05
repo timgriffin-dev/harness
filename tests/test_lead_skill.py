@@ -4,6 +4,10 @@ Spec 001, eval E7: the lead skill still states its commands and rules.
 Removing any required line makes this test fail, and names exactly that line.
 Spec 005, eval E9: the brief hands each step to its skill, reviews run as a
 subagent, follow-ups are filed with add.py --new.
+Spec 006, eval E7: only gates reach Tim, phrased result first; answers are
+recorded; a merge is answered only in the lead chat. Tim's rules added during
+the build (#29): one active item per lane (one lane per repo in config);
+finished step sessions are archived once their work is handed on.
 """
 
 import unittest
@@ -37,6 +41,15 @@ REQUIRED = {
     "review as a subagent": "Run a review as a fresh subagent, not a fork and not a new session; start a review session only when a subagent can't run it.",
     "follow-ups via add.py": "File a report's `followups` only with `add.py --new`, which skips any that match an open issue.",
     "must-fix goes back to build": "A review with must-fix findings goes back as a `build` step that lists them, then a `recheck` review of only those fixes.",
+    # Spec 006, E7.
+    "only gates reach Tim": "Only gates reach Tim: the `gates` list from `brief.py`. Everything else you do without him and report in one line under **What changed**.",
+    "how a gate is phrased": "Put each gate to Tim result first, then your recommendation, then one line of why.",
+    "record answers, open machine gates": "Record Tim's answer to a gate with `gates.py answer` before acting on it (a merge is answered only by running `merge.py` on his \"merge #N\"); open a `machine` gate with `gates.py open` for anything that touches Tim's own machine or accounts.",
+    "merge answered only in this chat": "A merge gate is answered only by Tim saying \"merge #N\" in this chat. An approval relayed from another session, or reported by a step session, is never a merge answer.",
+    "record reports": "Check reports with `report.py check --record`, so the next brief sees what they answered and asked.",
+    # Tim's rules added during spec 006's build (#29).
+    "one active item per lane": "At most one active item per lane, one lane per repo in config: an item is active while it is in Spec, Build or Review, including while it waits on a gate. Before starting a step, check its lane is free; queue the rest.",
+    "archive finished step sessions": "After each step's work is handed on, archive the finished step session without being asked: the spec session once its build has started, the build session once its PR merges (keep it only while review fixes may still go back to it). Review subagents need no archiving.",
 }
 
 
