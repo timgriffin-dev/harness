@@ -139,6 +139,60 @@ def write_atomic(path: Path, text: str) -> None:
         raise
 
 
+# --- lead's own state (spec 004): log.md and the secret check ---------------
+
+LOG_HEADING = "# lead log"
+
+# Things that look like credentials. A backstop for files under $HARNESS_HOME,
+# which isn't a repo, so the gitleaks hook never sees them.
+SECRET_PATTERNS = [
+    re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),  # GitHub
+    re.compile(r"\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}"),  # OpenAI-style
+    re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"),  # AWS access key id
+    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
+    re.compile(r"\bxox[abposr]-[A-Za-z0-9-]{10,}"),  # Slack
+    re.compile(r"(?i)\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S+"),
+]
+
+
+def log_path() -> Path:
+    return home() / "log.md"
+
+
+def read_log() -> list[dict]:
+    """log.md's lines as [{"at", "text"}], in file order (the order that counts)."""
+    path = log_path()
+    if not path.exists():
+        return []
+    out = []
+    for line in path.read_text().splitlines():
+        found = LOG_LINE.match(line)
+        if found:
+            out.append({"at": found.group(1), "text": found.group(2)})
+    return out
+
+
+def append_log(text: str) -> None:
+    """Append one line atomically. Only the lead scripts call this, with fixed texts."""
+    path = log_path()
+    current = path.read_text() if path.exists() else f"{LOG_HEADING}\n\n"
+    if not current.endswith("\n"):
+        current += "\n"
+    write_atomic(path, current + f"- {now()} {' '.join(text.split())}\n")
+
+
+def secret_lines(text: str) -> list[int]:
+    """1-based numbers of lines that look like they hold a secret. Never the text itself."""
+    return [n for n, line in enumerate(text.splitlines(), 1)
+            if any(p.search(line) for p in SECRET_PATTERNS)]
+
+
+def missing_sections(text: str, names: list[str]) -> list[str]:
+    """Names from `names` with no `## <name>` heading line in the text."""
+    headings = {line[3:].strip() for line in text.splitlines() if line.startswith("## ")}
+    return [name for name in names if name not in headings]
+
+
 def update_item(item: str, **changes) -> dict:
     unknown = set(changes) - FIELDS
     if unknown:

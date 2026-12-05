@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
 """The facts behind lead's `brief`: what changed since the last brief, and what needs attention.
 
-Reads the board fresh from GitHub (facts.py), compares it with the snapshot
-saved at the last brief, and prints:
+Reads lead's own state first (spec 004): Tim's `norms.md`, then the last
+lead's handoff while it is unread. Then reads the board fresh from GitHub
+(facts.py), compares it with the snapshot saved at the last brief, and prints:
 
-    {"since": "<time of last saved brief>" | null,
+    {"norms": "<norms.md text>" | null,
+     "handoff": {"written_at": "...", "text": "..."} | null,   (only while unread)
+     "since": "<time of last saved brief>" | null,
      "changes": ["o/r#12 moved Spec → Build", ...],
      "attention": ["o/r#12: PR #7 is green and in Review; merge on your word", ...],
-     "facts": {...the full facts.py output...}}
+     "facts": {...the full facts.py output...},
+     "projects": ["owner/repo", ...],     (config repos with a project file; read with project.py show)
+     "notes": ["no norms.md at <path>; Tim writes it"]}
 
 The model writes the brief itself from this: the decisions Tim needs to make,
 with a recommendation each, and what lead plans to start. This script only
@@ -18,7 +23,10 @@ Settings come from `$HARNESS_HOME/config.json` (default `~/.harness/`):
 
 Usage:
     brief.py           look, without changing the saved snapshot
-    brief.py --save    look, then save this as the new snapshot (do this when Tim has seen it)
+    brief.py --save    look, then save this as the new snapshot (do this when Tim has seen it);
+                       an unread handoff shown in this run is then marked read
+
+This script never writes `norms.md` or `projects/`.
 
 Exit codes: 0 on success, 2 when settings or facts can't be read.
 
@@ -35,6 +43,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import facts  # noqa: E402
+import handoff  # noqa: E402
 import state  # noqa: E402
 
 Gh = Callable[[list[str]], Any]
@@ -96,6 +105,26 @@ def build(current: dict, previous: dict | None) -> dict:
     }
 
 
+def norms_path() -> Path:
+    return state.home() / "norms.md"
+
+
+def project_path(repo: str) -> Path:
+    return state.home() / "projects" / f"{repo.replace('/', '--')}.md"
+
+
+def lead_state(config: dict) -> tuple[dict, list, list]:
+    """(the norms/handoff keys, the repos with a project file, notes about state files)."""
+    notes = []
+    path = norms_path()
+    norms = path.read_text() if path.exists() else None
+    if norms is None:
+        notes.append(f"no norms.md at {path}; Tim writes it")
+    repos = config.get("repos") if isinstance(config.get("repos"), dict) else {}
+    projects = [repo for repo in repos if project_path(str(repo)).is_file()]
+    return {"norms": norms, "handoff": handoff.unread()}, projects, notes
+
+
 def snapshot_path() -> Path:
     return state.home() / "last-brief.json"
 
@@ -109,10 +138,13 @@ def main(argv: list[str] | None = None, gh: Gh = facts.run_gh) -> int:
         current = facts.gather(config["owner"], str(config["project"]), gh)
         path = snapshot_path()
         previous = json.loads(path.read_text()) if path.exists() else None
-        result = build(current, previous)
+        head, projects, notes = lead_state(config)
+        result = {**head, **build(current, previous), "projects": projects, "notes": notes}
         if args.save:
             state.write_atomic(path, json.dumps(current, indent=2))
-    except (facts.FactsError, state.StateError, json.JSONDecodeError) as exc:
+            if result["handoff"] is not None:
+                handoff.mark_read()
+    except (facts.FactsError, state.StateError, json.JSONDecodeError, OSError) as exc:
         print(f"brief: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))
