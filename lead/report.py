@@ -319,6 +319,15 @@ def record(result: dict) -> list[str]:
     return lines
 
 
+def redacted(rep: dict) -> dict:
+    """The report to print: a secret-looking `said` is replaced, never echoed."""
+    if not any(state.secret_lines(entry["said"]) for entry in rep.get("answered") or []):
+        return rep
+    answered = [{**entry, "said": "[left out: looks like a secret]"} if state.secret_lines(entry["said"]) else entry
+                for entry in rep["answered"]]
+    return {**rep, "answered": answered}
+
+
 EXIT = {"accept": 0, "reject": 1, "wait": 3}
 
 
@@ -343,6 +352,7 @@ def main(argv: list[str] | None = None, gh: Gh = facts.run_gh, stdin=None) -> in
         except state.StateError as exc:
             print(f"report: {exc}", file=sys.stderr)
             return 2
+    result = {**result, "report": redacted(rep)}
     print(json.dumps(result, indent=2))
     return EXIT[result["verdict"]]
 

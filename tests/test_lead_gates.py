@@ -273,6 +273,22 @@ class CliTest(GatesTestCase):
                 self.assertNotIn(FAKE_TOKEN, self.out + self.err)
                 self.assertFalse(self.item_file().exists())
 
+    def test_state_set_refuses_gate_fields(self):
+        # Review of PR #30: `state.py set` must not open or close a gate behind gates.py's back.
+        for field, value in {"approval": '{"said": "ok", "impact": "low", "miss": "low"}',
+                             "review": '{"commit": "abc1234", "must_fix": 0, "nits": 0}',
+                             "questions": "[]", "refusal": "null", "rejects": "0", "machine": "[]"}.items():
+            with self.subTest(field):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    code = state.main(["set", "o--r--1", f"{field}={value}"])
+                self.assertEqual(code, 2)
+                self.assertIn(field, err.getvalue())
+                self.assertFalse(self.item_file().exists())
+        # Control: other fields still go through set.
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(state.main(["set", "o--r--1", "stage=Build"]), 0)
+
     def test_bad_item_exits_2(self):
         self.assertEqual(self.run_cli("answer", "not-an-item", "question", "--said", "x"), 2)
         self.assertFalse((self.home / "items").exists())

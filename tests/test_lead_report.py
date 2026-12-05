@@ -518,7 +518,7 @@ class RecordTest(unittest.TestCase):
     def test_secret_in_said_is_rejected_unechoed(self):
         rep = with_changes(answered=[{"kind": "question", "said": f"use {FAKE_TOKEN}", "at": "d"}])
         self.assertEqual(self.run_cli(rep), 1)
-        self.assertNotIn(FAKE_TOKEN, json.dumps(json.loads(self.out)["reasons"]) + self.err)
+        self.assertNotIn(FAKE_TOKEN, self.out + self.err)
         if self.item_file().exists():
             self.assertNotIn(FAKE_TOKEN, self.item_file().read_text())
 
