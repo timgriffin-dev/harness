@@ -111,7 +111,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         result = show(args.repo) if args.command == "show" else write(args.repo, args.file)
-    except (ProjectError, state.StateError) as exc:
+    except (ProjectError, state.StateError, OSError, UnicodeDecodeError) as exc:
         print(f"project: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))

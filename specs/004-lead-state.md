@@ -23,7 +23,7 @@ All under `$HARNESS_HOME` (default `~/.harness/`), outside every repo, next to `
 | `norms.md` | Tim's rules across every project: only gates reach Tim, how lead writes to him, when to ask | Tim, by hand. No script writes it and the skill forbids lead to | Every `brief`, first |
 | `projects/<owner--repo>.md` | Lead's view of one repo: goal, priority order, standing rules, warnings | `project.py write`, only after Tim approves the exact text | When that repo comes up |
 | `handoff.md` | What the next lead needs that GitHub can't tell it: sessions in flight and what to check when they report, open gates, decisions owed, what Tim said today that changes priorities, warnings, the next action | `handoff.py write`, at `wrap` and whenever Tim asks | By the next `brief`, while unread |
-| `log.md` | One line per state event: `handoff written`, `handoff read`, `project <owner--repo> updated` | `handoff.py`, `brief.py --save` and `project.py` only | By `handoff.py status` and `brief.py` |
+| `log.md` | One line per state event: `handoff written by <session>`, `handoff read`, `project <owner--repo> updated` | `handoff.py`, `brief.py --save` and `project.py` only | By `handoff.py status` and `brief.py` |
 
 Stages, PRs and CI are never stored in any of these: `brief.py` reads them fresh from GitHub, as today.
 
@@ -33,7 +33,7 @@ Stages, PRs and CI are never stored in any of these: `brief.py` reads them fresh
 
 Same style as the other lead scripts: standard library, writes through `state.write_atomic`, JSON on stdout, exit codes 0 / 1 / 2.
 
-- **`handoff.py write FILE`** reads a draft the lead wrote, checks it, and only then replaces `handoff.md` atomically and appends `handoff written` to `log.md`. Prints `{"outcome": "written", "lines": <n>, "replaced_unread": <bool>}`. `replaced_unread` is true when the handoff it replaced was never read (a second `wrap` in the same chat; the newer one wins).
+- **`handoff.py write [--session ID] FILE`** reads a draft the lead wrote, checks it, and only then replaces `handoff.md` atomically and appends `handoff written by <session>` to `log.md` (see Decisions: who wrote the handoff). Prints `{"outcome": "written", "lines": <n>, "replaced_unread": <bool>}`. `replaced_unread` is true when the handoff it replaced was never read (a second `wrap` in the same chat; the newer one wins).
 - **Checks** (any failure refuses, exit 1, `{"outcome": "refused", "reasons": [...]}`, and writes nothing):
   - Every one of these sections is present as a `## ` heading: `Sessions in flight`, `Open gates`, `Decisions owed`, `What Tim said today`, `Warnings`, `Next action`. Each has at least one `- ` bullet; an empty section says `- none`, so "nothing" is never confused with "forgot".
   - At most 80 lines. The skill aims for about 60; 80 is the hard stop.
@@ -65,7 +65,7 @@ Same style as the other lead scripts: standard library, writes through `state.wr
 
 - Norms first, then an unread handoff, then the facts, then the list of project files. The texts of project files aren't included: lead reads one with `project.py show` when that repo comes up.
 - A missing `norms.md` is a note, not an error (Tim may not have written it yet). A missing handoff is `null`.
-- **`brief.py --save` marks the handoff read**: when the handoff in this run's output was unread, it appends `handoff read` after saving the snapshot. `--save` already means "Tim has seen this brief", so the handoff is marked read at the same moment the snapshot is saved, after lead has summarized it. A plain `brief.py` never marks it read; a failed run (exit 2) never does either.
+- **`brief.py --save` marks the handoff read**: when the handoff in this run's output was unread and this session didn't write it, it appends `handoff read` after saving the snapshot. From the writing session (or one whose id is unknown) it stays unread and `notes` says why. `--save` already means "Tim has seen this brief", so the handoff is marked read at the same moment the snapshot is saved, after lead has summarized it. A plain `brief.py` never marks it read; a failed run (exit 2) never does either.
 - `brief.py` never writes `norms.md` or `projects/`.
 
 ### The lead skill
@@ -99,10 +99,10 @@ The handoff's `Open gates` uses #20's five gate kinds and `owner/repo#N` pointer
 | ID | Checks | Run | Passes when | Fails today? |
 |----|--------|-----|-------------|--------------|
 | E1 | `handoff.py write` writes a valid draft to `handoff.md` exactly, appends one `handoff written` line, `status` then says unread with its time; a second write reports `replaced_unread` | `python3 -m unittest tests/test_lead_handoff.py -k GoodDraftTest` | exit 0 | yes (no `lead/handoff.py`) |
-| E2 | A draft that is too long, misses or empties a section, holds a secret, has a session or gate without an item reference, or a gate of an unknown kind is refused with a reason, writes neither file, keeps an older handoff intact, and never echoes the secret (control: the valid draft is written) | `python3 -m unittest tests/test_lead_handoff.py -k RefuseTest` | exit 0 | yes |
-| E3 | `status` comes from `log.md` alone: none, unread, read, written again after a read, a `read` with no `written` before it, other log lines ignored | `python3 -m unittest tests/test_lead_handoff.py -k StatusTest` | exit 0 | yes |
-| E4 | A write that crashes before the swap leaves the old handoff and the log intact, with no temp files (control: a normal write changes both); CLI exit codes 0 / 1 / 2 | `python3 -m unittest tests/test_lead_handoff.py -k SafeWriteTest -k CliTest` | exit 0 | yes |
-| E5 | `brief.py` puts norms, then an unread handoff, before the facts; lists repos with a project file; a missing `norms.md` is a note; plain runs don't mark the handoff read, `--save` marks it read once and it isn't shown again, a failed run marks nothing; `norms.md` is never changed (control: the facts and changes still come through as before) | `python3 -m unittest tests/test_lead_brief.py -k LeadStateTest` | exit 0 | yes |
+| E2 | A draft that is too long, misses or empties a section, holds a secret (also in a gate's kind), has a session or gate without an item reference (also as an indented sub-bullet), or a gate of an unknown kind is refused with a reason, writes neither file, keeps an older handoff intact, and never echoes draft text or the secret (control: the valid draft, `- None` sections and referenced sub-bullets are written) | `python3 -m unittest tests/test_lead_handoff.py -k RefuseTest` | exit 0 | yes |
+| E3 | `status` comes from `log.md` alone: none, unread, read, written again after a read, a `read` with no `written` before it, other log lines ignored; the writer comes from the line | `python3 -m unittest tests/test_lead_handoff.py -k StatusTest` | exit 0 | yes |
+| E4 | A write that crashes before the swap leaves the old handoff and the log intact, with no temp files (control: a normal write changes both); CLI exit codes 0 / 1 / 2, including a write with no session id and an unreadable `log.md` (exit 2, no traceback) | `python3 -m unittest tests/test_lead_handoff.py -k SafeWriteTest -k CliTest` | exit 0 | yes |
+| E5 | `brief.py` puts norms, then an unread handoff, before the facts; lists repos with a project file; a missing `norms.md` is a note; plain runs don't mark the handoff read, `--save` marks it read once and it isn't shown again, the writing session's `--save` leaves it unread while a new session's marks it read, a failed run marks nothing; `norms.md` is never changed (control: the facts and changes still come through as before) | `python3 -m unittest tests/test_lead_brief.py -k LeadStateTest` | exit 0 | yes |
 | E6 | `project.py` writes and shows a configured repo's file (case-insensitive, named by config's spelling) and logs it; refuses an unconfigured repo, a missing section or a secret, writing nothing; a missing file shows as null; no config exits 2 | `python3 -m unittest tests/test_lead_project.py` | exit 0 | yes (no `lead/project.py`) |
 | E7 | The lead skill states the five new rules (including that norms can't loosen its safety rules) and has a `handoff` command (removing any line fails, by the existing ablation test) | `python3 -m unittest tests/test_lead_skill.py` | exit 0 | yes |
 | E8 | All of harness's evals pass, so nothing else broke | `python3 evals/run_evals.py` | exit 0 | yes (E1 to E7 fail) |
@@ -131,7 +131,9 @@ E5's three guard-like tests (a failed run marks nothing, `norms.md` is never cha
 | What to store | Only what GitHub can't tell: norms, project views, the handoff | Tim, 2026-12-05 (#22). Stored stages or CI would go stale and disagree with the board |
 | Who writes `norms.md` | Tim only; no script can, the skill forbids lead | The guide's rule: what you author, the model never rewrites |
 | Unread or not | Derived from `log.md` lines, by position | #22. Survives compaction and new chats; the model can't add a line by hand because no CLI appends free text |
-| When a handoff counts as read | `brief.py --save`, not the plain run | `--save` already marks "Tim has seen this brief"; a brief that fails or is abandoned leaves the handoff for the next try |
+| When a handoff counts as read | `brief.py --save`, not the plain run, and never from the session that wrote it | `--save` already marks "Tim has seen this brief"; a brief that fails or is abandoned leaves the handoff for the next try |
+| Who wrote the handoff | `handoff.py write` logs `handoff written by <session>`: `--session`, else `$CLAUDE_CODE_SESSION_ID`, which Claude Code sets for every command; with neither, the write is an error. `--save` marks it read only when the current session is known and different; an unknown current session leaves it unread with a note; an old line with no writer can be marked by anyone | Tim, 2026-12-05 (review of #23): fix in code, not by a skill rule. Without it, a mid-chat `handoff` was marked read by the same lead's next `--save` and lost if Tim archived without `wrap`. The script reads the id itself, so the model can't forget or mistype it |
+| Refusal reasons | Section names, line numbers and fixed wording only, never text from the draft | Review of #23: a gate kind echoed back could carry a secret |
 | Order of write and log | Handoff file first, then the `written` line; if logging fails, exit 2 and say so | Logging first could make a new lead read the old handoff as new. A missing line is visible and fixed by re-running |
 | Required sections, `- none` for empty | Yes | A missing section reads as "forgot", and the next lead can't tell |
 | Gate kinds | #20's five, as fixed words | Makes the later cross-check with #20's `gates` mechanical |
@@ -142,6 +144,10 @@ E5's three guard-like tests (a failed run marks nothing, `norms.md` is never cha
 | Norms against the skill | The skill's safety rules win; norms can only tighten them, and lead tells Tim about a conflict | Tim, 2026-12-05. A line in `norms.md` must never switch off a gate. Stated in the skill, checked by E7 |
 | Missing `norms.md` | A note, not an error | Tim may not have written it on day one; lead still works on the skill's rules |
 | One handoff file | Replaced on each write; `replaced_unread` says when an unread one was replaced | Only the newest matters; history isn't asked for |
+
+## Review fix-up (#23)
+
+Review of #23 found two must-fix. Both got evals first, run on the branch before the fix: E2's secret-as-gate-kind and reasons-never-quote-the-draft cases failed (the reason quoted the gate kind), and E5's same-session case failed (the writer's own `--save` marked its handoff read). Also fixed: `- None` in any case counts as empty, indented bullets under Sessions in flight and Open gates are checked, an unreadable `log.md` exits 2, and a missing `handoff.md` says to re-run `handoff.py write`.
 
 ## Open questions
 

@@ -24,7 +24,8 @@ Settings come from `$HARNESS_HOME/config.json` (default `~/.harness/`):
 Usage:
     brief.py           look, without changing the saved snapshot
     brief.py --save    look, then save this as the new snapshot (do this when Tim has seen it);
-                       an unread handoff shown in this run is then marked read
+                       an unread handoff shown in this run is then marked read, unless this
+                       session wrote it (same $CLAUDE_CODE_SESSION_ID, see handoff.py)
 
 This script never writes `norms.md` or `projects/`.
 
@@ -125,6 +126,14 @@ def lead_state(config: dict) -> tuple[dict, list, list]:
     return {"norms": norms, "handoff": handoff.unread()}, projects, notes
 
 
+def mark_handoff_read(session: str | None) -> str | None:
+    """On --save: mark the shown handoff read, unless this session wrote it. A note when it didn't."""
+    allowed, note = handoff.readable_by(session)
+    if allowed:
+        handoff.mark_read()
+    return note
+
+
 def snapshot_path() -> Path:
     return state.home() / "last-brief.json"
 
@@ -143,8 +152,11 @@ def main(argv: list[str] | None = None, gh: Gh = facts.run_gh) -> int:
         if args.save:
             state.write_atomic(path, json.dumps(current, indent=2))
             if result["handoff"] is not None:
-                handoff.mark_read()
-    except (facts.FactsError, state.StateError, json.JSONDecodeError, OSError) as exc:
+                note = mark_handoff_read(handoff.current_session())
+                if note:
+                    result["notes"].append(note)
+    except (facts.FactsError, state.StateError, handoff.HandoffError, json.JSONDecodeError,
+            OSError, UnicodeDecodeError) as exc:
         print(f"brief: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))

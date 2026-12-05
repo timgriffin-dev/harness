@@ -20,6 +20,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lead"))
 import brief  # noqa: E402
+import handoff  # noqa: E402
 
 
 def item(number, stage="Idea", state="OPEN", pr=None, labels=(), title=None):
@@ -155,6 +156,24 @@ class CliTest(CliTestCase):
             self.assertEqual(brief.main([], gh=empty), 2)
 
 
+GOOD_HANDOFF = """## Sessions in flight
+- none
+
+## Open gates
+- o/r#1 merge: PR #7 green
+
+## Decisions owed
+- none
+
+## What Tim said today
+- none
+
+## Warnings
+- none
+
+## Next action
+- none
+"""
 HANDOFF = "# Handoff\n\n## Open gates\n- o/r#1 merge: PR #7 green\n"
 NORMS = "# Norms\n\n- Only gates reach Tim.\n"
 
@@ -228,6 +247,40 @@ class LeadStateTest(CliTestCase):
         self.brief()
         self.brief("--save")
         self.assertEqual((path.read_bytes(), path.stat().st_mtime_ns), before)
+
+    def write_handoff_as(self, session):
+        draft = self.home / "draft.md"
+        draft.write_text(GOOD_HANDOFF)
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": session}), \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(handoff.main(["write", str(draft)]), 0)
+
+    def save_as(self, session):
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_SESSION_ID": session}):
+            return self.brief("--save")
+
+    def test_the_writing_session_never_marks_its_own_handoff_read(self):
+        # A mid-chat `handoff` must survive this lead's next --save, so it isn't
+        # lost if Tim archives without `wrap`.
+        self.write_handoff_as("lead-a")
+        result = self.save_as("lead-a")
+        self.assertIsNotNone(result["handoff"])
+        self.assertEqual(self.log_texts()[-1], "handoff written by lead-a")
+        self.assertIsNotNone(self.save_as("lead-a")["handoff"])
+        self.assertNotIn("handoff read", self.log_texts())
+
+    def test_a_new_session_marks_it_read(self):
+        # The normal path: `wrap` writes it, a fresh lead's first --save marks it read.
+        self.write_handoff_as("lead-a")
+        self.assertIsNotNone(self.save_as("lead-b")["handoff"])
+        self.assertEqual(self.log_texts()[-2:], ["handoff written by lead-a", "handoff read"])
+        self.assertIsNone(self.save_as("lead-b")["handoff"])
+
+    def test_unknown_current_session_leaves_it_unread_with_a_note(self):
+        self.write_handoff_as("lead-a")
+        result = self.save_as("")
+        self.assertEqual(self.log_texts()[-1], "handoff written by lead-a")
+        self.assertTrue(any("handoff" in note for note in result["notes"]))
 
     def test_projects_lists_configured_repos_with_a_file_without_their_text(self):
         (self.home / "projects").mkdir()

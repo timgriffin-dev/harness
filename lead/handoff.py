@@ -11,20 +11,27 @@ unread when the last `handoff written` line has no `handoff read` line after
 it. Never from memory, so neither compaction nor a new chat can make lead miss
 or repeat a handoff.
 
+Each write records the session that wrote it: `handoff written by <session>`.
+The session is `--session`, else `$CLAUDE_CODE_SESSION_ID`, which Claude Code
+sets for every command a session runs; with neither, the write is an error.
+`brief.py --save` marks the handoff read only from a different session, so a
+handoff written mid-chat survives that lead's own later briefs.
+
 A draft is refused (and nothing written) unless:
 - it has each of these as a `## ` heading, each with at least one `- ` bullet
   (`- none` when empty): Sessions in flight, Open gates, Decisions owed,
   What Tim said today, Warnings, Next action;
 - it is at most 80 lines;
-- every bullet under Sessions in flight and Open gates (other than `- none`)
-  starts with an item reference, `owner/repo#N`;
+- every bullet under Sessions in flight and Open gates, indented ones too
+  (other than `- none`, any case), starts with an item reference, `owner/repo#N`;
 - every open gate names its kind: `- owner/repo#N <kind>: <one line>`, kind one
   of spec-approval, merge, question, refusal, machine;
-- no line looks like a secret (the reason names the line, never the text).
+- no line looks like a secret.
+Reasons name sections, line numbers and fixed wording; never text from the draft.
 
 Usage:
-    handoff.py write FILE   check FILE, then make it the handoff
-    handoff.py status       {"state": "unread" | "read" | "none", "written_at", "read_at"}
+    handoff.py write [--session ID] FILE   check FILE, then make it the handoff
+    handoff.py status   {"state": "unread" | "read" | "none", "written_at", "written_by", "read_at"}
 
 Exit codes: 0 written or status shown, 1 refused, 2 error (the draft can't be
 read, or a write failed).
@@ -36,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -47,6 +55,10 @@ SECTIONS = ["Sessions in flight", "Open gates", "Decisions owed", "What Tim said
 MAX_LINES = 80
 GATE_KINDS = ("spec-approval", "merge", "question", "refusal", "machine")
 WRITTEN, READ = "handoff written", "handoff read"
+WRITTEN_LINE = re.compile(r"^handoff written(?: by (\S+))?$")
+SESSION_VAR = "CLAUDE_CODE_SESSION_ID"
+SESSION = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+BULLET = re.compile(r"^\s*- ")
 ITEM_REF = re.compile(r"^- [\w.-]+/[\w.-]+#\d+\b")
 GATE = re.compile(r"^- [\w.-]+/[\w.-]+#\d+ ([\w-]+):\s*\S")
 
@@ -59,15 +71,26 @@ def handoff_path() -> Path:
     return state.home() / "handoff.md"
 
 
-def bullets_by_section(text: str) -> dict[str, list[str]]:
-    out: dict[str, list[str]] = {}
+def current_session(explicit: str | None = None) -> str | None:
+    """The session running this command: `--session`, else Claude Code's own id. None when unknown."""
+    value = (explicit if explicit is not None else os.environ.get(SESSION_VAR, "")).strip()
+    if not value:
+        return None
+    if not SESSION.match(value):
+        raise HandoffError("the session id must be letters, digits, '.', '_', ':' or '-'")
+    return value
+
+
+def bullets_by_section(text: str) -> dict[str, list[tuple[int, str]]]:
+    """Each section's bullets, indented ones too, as (line number, bullet without indent)."""
+    out: dict[str, list[tuple[int, str]]] = {}
     current = None
-    for line in text.splitlines():
+    for number, line in enumerate(text.splitlines(), 1):
         if line.startswith("## "):
             current = line[3:].strip()
             out.setdefault(current, [])
-        elif current is not None and line.startswith("- "):
-            out[current].append(line.rstrip())
+        elif current is not None and BULLET.match(line):
+            out[current].append((number, line.strip()))
     return out
 
 
@@ -84,32 +107,33 @@ def check(text: str) -> list[str]:
         if name not in missing and not sections.get(name):
             reasons.append(f"section '{name}' has no bullets; write '- none' when it is empty")
     for name in ("Sessions in flight", "Open gates"):
-        for bullet in sections.get(name, []):
-            if bullet.strip() == "- none":
+        for number, bullet in sections.get(name, []):
+            if bullet.lower() == "- none":
                 continue
             if not ITEM_REF.match(bullet):
-                reasons.append(f"a bullet under '{name}' doesn't start with an item reference (owner/repo#N)")
+                reasons.append(f"line {number}, under '{name}', doesn't start with an item reference (owner/repo#N)")
             elif name == "Open gates":
                 gate = GATE.match(bullet)
                 if not gate or gate.group(1) not in GATE_KINDS:
-                    kind = gate.group(1) if gate else "none given"
-                    reasons.append(f"an open gate has kind '{kind}'; use one of {', '.join(GATE_KINDS)} "
-                                   "as '- owner/repo#N <kind>: <one line>'")
+                    reasons.append(f"line {number}, an open gate, doesn't name a known kind; write "
+                                   f"'- owner/repo#N <kind>: <one line>' with kind one of {', '.join(GATE_KINDS)}")
     for number in state.secret_lines(text):
         reasons.append(f"line {number} looks like it holds a secret; remove it")
     return reasons
 
 
 def status() -> dict:
-    written_at = read_at = None
+    written_at = written_by = read_at = None
     for entry in state.read_log():
-        if entry["text"] == WRITTEN:
-            written_at, read_at = entry["at"], None
+        written = WRITTEN_LINE.match(entry["text"])
+        if written:
+            written_at, written_by, read_at = entry["at"], written.group(1), None
         elif entry["text"] == READ and written_at is not None:
             read_at = entry["at"]
     if written_at is None:
-        return {"state": "none", "written_at": None, "read_at": None}
-    return {"state": "read" if read_at else "unread", "written_at": written_at, "read_at": read_at}
+        return {"state": "none", "written_at": None, "written_by": None, "read_at": None}
+    return {"state": "read" if read_at else "unread", "written_at": written_at,
+            "written_by": written_by, "read_at": read_at}
 
 
 def unread() -> dict | None:
@@ -121,7 +145,8 @@ def unread() -> dict | None:
     try:
         text = path.read_text()
     except FileNotFoundError as exc:
-        raise state.StateError(f"log.md says a handoff is unread, but {path} is missing") from exc
+        raise state.StateError(f"log.md says a handoff is unread, but {path} is missing; "
+                               "run `handoff.py write` again to restore it") from exc
     return {"written_at": current["written_at"], "text": text}
 
 
@@ -133,7 +158,28 @@ def mark_read() -> bool:
     return True
 
 
-def write(draft: str) -> dict:
+def readable_by(session: str | None) -> tuple[bool, str | None]:
+    """Whether `session` may mark the unread handoff read, and a note when it may not.
+
+    Never the session that wrote it, so a mid-chat handoff isn't lost if Tim
+    archives that chat without `wrap`. An old line with no writer can be marked
+    by anyone; a recorded writer needs a known, different session.
+    """
+    writer = status()["written_by"]
+    if writer is None:
+        return True, None
+    if session is None:
+        return False, (f"handoff left unread: this session's id is unknown (no ${SESSION_VAR}), "
+                       "so it can't be told apart from the one that wrote it")
+    if session == writer:
+        return False, "handoff left unread: this session wrote it; a fresh lead marks it read"
+    return True, None
+
+
+def write(draft: str, session: str | None = None) -> dict:
+    writer = current_session(session)
+    if writer is None:
+        raise HandoffError(f"can't tell which session is writing: pass --session or set ${SESSION_VAR}")
     try:
         text = Path(draft).read_text()
     except (OSError, UnicodeDecodeError) as exc:
@@ -147,7 +193,7 @@ def write(draft: str) -> dict:
     except OSError as exc:
         raise HandoffError(f"couldn't write {handoff_path()}; the old handoff is unchanged ({exc})") from exc
     try:
-        state.append_log(WRITTEN)
+        state.append_log(f"{WRITTEN} by {writer}")
     except OSError as exc:
         raise HandoffError(f"the handoff was written but not logged ({exc}), so `status` doesn't see it "
                            "yet; run `handoff.py write` again to fix it") from exc
@@ -158,12 +204,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="lead's handoff to the next lead")
     sub = parser.add_subparsers(dest="command", required=True)
     writer = sub.add_parser("write")
+    writer.add_argument("--session", help=f"the writing session's id (default: ${SESSION_VAR})")
     writer.add_argument("file")
     sub.add_parser("status")
     args = parser.parse_args(argv)
     try:
-        result = write(args.file) if args.command == "write" else status()
-    except (HandoffError, state.StateError) as exc:
+        result = write(args.file, args.session) if args.command == "write" else status()
+    except (HandoffError, state.StateError, OSError, UnicodeDecodeError) as exc:
         print(f"handoff: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(result, indent=2, ensure_ascii=False))

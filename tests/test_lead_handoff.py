@@ -45,6 +45,9 @@ GOOD = """# Handoff
 - check o/r#12's report when it lands
 """
 
+SESSION_VAR = "CLAUDE_CODE_SESSION_ID"
+WRITTEN = "handoff written by lead-a"
+
 # Built by concatenation so the secret scan on this repo doesn't flag the test.
 FAKE_TOKEN = "gh" + "p_" + "A1b2C3d4E5" * 4
 
@@ -65,7 +68,7 @@ class HandoffTestCase(unittest.TestCase):
     def setUp(self):
         self.assertIsNotNone(handoff, "lead/handoff.py doesn't exist yet")
         self.home = Path(tempfile.mkdtemp(prefix="harness-home-"))
-        patcher = mock.patch.dict(os.environ, {"HARNESS_HOME": str(self.home)})
+        patcher = mock.patch.dict(os.environ, {"HARNESS_HOME": str(self.home), SESSION_VAR: "lead-a"})
         patcher.start()
         self.addCleanup(patcher.stop)
         self.drafts = Path(tempfile.mkdtemp(prefix="harness-drafts-"))
@@ -98,7 +101,7 @@ class GoodDraftTest(HandoffTestCase):
         self.assertEqual(self.result()["lines"], len(GOOD.splitlines()))
         self.assertFalse(self.result()["replaced_unread"])
         self.assertEqual(self.handoff_file().read_text(), GOOD)
-        self.assertEqual(log_lines(self.home), ["handoff written"])
+        self.assertEqual(log_lines(self.home), [WRITTEN])
 
     def test_status_after_write_is_unread_with_its_time(self):
         self.run_cli("write", self.draft(GOOD))
@@ -114,7 +117,7 @@ class GoodDraftTest(HandoffTestCase):
         self.assertEqual(self.run_cli("write", self.draft(newer)), 0)
         self.assertTrue(self.result()["replaced_unread"])
         self.assertEqual(self.handoff_file().read_text(), newer)
-        self.assertEqual(log_lines(self.home), ["handoff written", "handoff written"])
+        self.assertEqual(log_lines(self.home), [WRITTEN, WRITTEN])
 
     def test_write_after_a_read_does_not_say_replaced_unread(self):
         self.run_cli("write", self.draft(GOOD))
@@ -135,6 +138,9 @@ class RefuseTest(HandoffTestCase):
         "session without item": GOOD.replace("- o/r#12 build, session", "- build, session"),
         "gate without item": GOOD.replace("- o/r#7 merge:", "- merge:"),
         "gate of unknown kind": GOOD.replace("- o/r#7 merge:", "- o/r#7 vibes:"),
+        "secret as gate kind": GOOD.replace("- o/r#7 merge:", f"- o/r#7 {FAKE_TOKEN}:"),
+        "indented gate without item": GOOD.replace("waiting on Tim's word\n", "waiting on Tim's word\n  - merge: and another\n"),
+        "indented session without item": GOOD.replace("green CI\n", "green CI\n    - build, session local_def\n"),
     }
 
     def assert_refused(self, text):
@@ -151,21 +157,29 @@ class RefuseTest(HandoffTestCase):
 
     def test_reasons_name_the_problem(self):
         expectations = {"too long": "80", "missing section": "Warnings", "empty section": "Decisions owed",
-                        "secret": "line", "gate of unknown kind": "vibes"}
+                        "secret": "line", "gate of unknown kind": "line 7",
+                        "indented gate without item": "line 8", "indented session without item": "line 5"}
         for name, needle in expectations.items():
             with self.subTest(case=name):
                 self.run_cli("write", self.draft(self.BAD[name]))
                 self.assertIn(needle, " ".join(self.result()["reasons"]))
 
     def test_secret_is_never_echoed(self):
-        self.run_cli("write", self.draft(self.BAD["secret"]))
-        self.assertNotIn(FAKE_TOKEN, self.out + self.err)
+        for name in ("secret", "secret as gate kind"):
+            with self.subTest(case=name):
+                self.run_cli("write", self.draft(self.BAD[name]))
+                self.assertNotIn(FAKE_TOKEN, self.out + self.err)
+
+    def test_reasons_never_quote_the_draft(self):
+        # Reasons carry line numbers and fixed wording only, never text from the draft.
+        self.run_cli("write", self.draft(self.BAD["gate of unknown kind"]))
+        self.assertNotIn("vibes", self.out + self.err)
 
     def test_refusal_keeps_an_older_handoff(self):
         self.run_cli("write", self.draft(GOOD))
         self.assert_refused(self.BAD["missing section"])
         self.assertEqual(self.handoff_file().read_text(), GOOD)
-        self.assertEqual(log_lines(self.home), ["handoff written"])
+        self.assertEqual(log_lines(self.home), [WRITTEN])
 
     def test_control_the_good_draft_and_none_sections_pass(self):
         # Control: the draft every bad case is made from is written, so the
@@ -175,6 +189,9 @@ class RefuseTest(HandoffTestCase):
             "- o/r#12 build, session local_abc: check its report with report.py; expect a PR with green CI",
             "- none")
         self.assertEqual(self.run_cli("write", self.draft(empty_day)), 0)
+        self.assertEqual(self.run_cli("write", self.draft(empty_day.replace("- none", "- None"))), 0)
+        nested = GOOD.replace("green CI\n", "green CI\n  - o/r#12 also check the preview\n")
+        self.assertEqual(self.run_cli("write", self.draft(nested)), 0)
 
 
 class StatusTest(HandoffTestCase):
@@ -185,7 +202,8 @@ class StatusTest(HandoffTestCase):
         return handoff.status()["state"]
 
     def test_no_log_is_none(self):
-        self.assertEqual(handoff.status(), {"state": "none", "written_at": None, "read_at": None})
+        self.assertEqual(handoff.status(),
+                         {"state": "none", "written_at": None, "written_by": None, "read_at": None})
 
     def test_cases(self):
         cases = {
@@ -212,6 +230,19 @@ class StatusTest(HandoffTestCase):
         handoff.mark_read()
         handoff.mark_read()
         self.assertEqual(log_lines(self.home), ["handoff written", "handoff read"])
+
+    def test_writer_comes_from_the_line(self):
+        write_log(self.home, "handoff written by lead-b")
+        self.assertEqual(handoff.status()["written_by"], "lead-b")
+        self.assertEqual(handoff.status()["state"], "unread")
+        write_log(self.home, "handoff written")
+        self.assertIsNone(handoff.status()["written_by"])
+
+    def test_missing_handoff_file_says_to_write_again(self):
+        write_log(self.home, "handoff written by lead-a")
+        with self.assertRaises(state.StateError) as caught:
+            handoff.unread()
+        self.assertIn("handoff.py write", str(caught.exception))
 
     def test_unread_is_none_when_read(self):
         self.handoff_file().write_text(GOOD)
@@ -256,6 +287,22 @@ class CliTest(HandoffTestCase):
     def test_missing_draft_exits_2(self):
         self.assertEqual(self.run_cli("write", str(self.drafts / "nope.md")), 2)
         self.assertFalse(self.handoff_file().exists())
+
+    def test_write_records_the_session_and_the_flag_overrides_it(self):
+        self.assertEqual(self.run_cli("write", self.draft(GOOD)), 0)
+        self.assertEqual(self.run_cli("write", "--session", "lead-z", self.draft(GOOD)), 0)
+        self.assertEqual(log_lines(self.home), [WRITTEN, "handoff written by lead-z"])
+
+    def test_write_with_no_session_exits_2_and_writes_nothing(self):
+        with mock.patch.dict(os.environ, {SESSION_VAR: ""}):
+            self.assertEqual(self.run_cli("write", self.draft(GOOD)), 2)
+        self.assertFalse(self.handoff_file().exists())
+        self.assertEqual(log_lines(self.home), [])
+
+    def test_unreadable_log_exits_2_without_a_traceback(self):
+        (self.home / "log.md").mkdir()
+        self.assertEqual(self.run_cli("status"), 2)
+        self.assertNotIn("Traceback", self.err)
 
     def test_exit_codes(self):
         self.assertEqual(self.run_cli("write", self.draft(GOOD)), 0)
